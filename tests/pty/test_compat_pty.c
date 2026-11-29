@@ -436,10 +436,12 @@ static void test_password_echo_off(void) {
     ASSERT(s != NULL, "harness launched");
     ASSERT_WAIT_FOR(s, "Password:", WAIT_MS);
     pty_send_str(s, "hunter2");
-    ASSERT_EQ_INT(pty_settle(s, 150), 0, "settled");
-    ASSERT_SCREEN_NOT_CONTAINS(s, "hunter2");
     pty_send_key(s, PTY_KEY_ENTER);
     ASSERT_WAIT_FOR(s, "ACCEPTED:hunter2", WAIT_MS);
+    /* An echo would stand before the result line: the result is the later
+     * signal, and the password is on the screen only in it. */
+    count_ctx twice = { "hunter2", 2 };
+    ASSERT(!count_on_screen(s, &twice), "the typed password was not echoed");
     FINISH(s);
 }
 

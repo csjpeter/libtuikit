@@ -124,6 +124,12 @@ Added after the first implementation (2026-10-03):
 - Every line of `src/` is run by a test; the coverage gate is 100 %.
   Failure paths are reached by link-time fault injection in the test
   binaries only (`tests/common/faults.c`).
+- Tests wait for a condition, never for a clock: one helper per test
+  family (`tests/common/wait.h` for the unit and PTY suites,
+  `cap_wait_for` in `tests/functional/cap_common.h`, which shares no code
+  with them) polls the condition and ends the moment it holds; the limit
+  is only a ceiling.  A delay of the library itself (the ESC delay) is run
+  without a clock where the order matters (`fault_poll_no_wait`).
 
 libtuikit is a C11 library for full-screen terminal programs. It exists so
 that the workspace's projects stop rewriting the same terminal code; what they

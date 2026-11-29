@@ -29,31 +29,59 @@ static void close_pty(void) {
     close(slave);
 }
 
-/* Everything the program wrote to the terminal so far. */
+/* Everything the program wrote to the terminal so far.  The bytes cross
+ * the pseudo-terminal later than the write returns, so the test writes a
+ * marker behind them and reads until the marker: what came before it has
+ * all arrived (a positive signal, not a pause). */
+#define DRAIN_MARK "<drained>"
 static size_t drain(char *out, size_t cap) {
     size_t n = 0;
-    ssize_t r;
-    usleep(20000);
-    while (n + 1 < cap && (r = read(master, out + n, cap - 1 - n)) > 0)
-        n += (size_t)r;
-    out[n] = '\0';
-    return n;
+    out[0] = '\0';
+    if (write(slave, DRAIN_MARK, strlen(DRAIN_MARK)) != (ssize_t)strlen(DRAIN_MARK)) {
+        CHECK(0, "drain marker written");
+        return 0;
+    }
+    long long until = cap_now_ms() + 5000;
+    char *mark;
+    while (!(mark = strstr(out, DRAIN_MARK))) {
+        long long left = until - cap_now_ms();
+        struct pollfd pfd = { master, POLLIN, 0 };
+        if (left <= 0 || n + 1 >= cap || poll(&pfd, 1, (int)left) <= 0) {
+            CHECK(0, "the terminal output arrived");
+            return n;
+        }
+        ssize_t r = read(master, out + n, cap - 1 - n);
+        if (r > 0) n += (size_t)r;
+        out[n] = '\0';
+    }
+    *mark = '\0';
+    return (size_t)(mark - out);
 }
 
-/* A helper process that types @p bytes on the master after @p delay_ms,
- * as a user would. */
-static pid_t typist(const char *bytes, int delay_ms) {
+/* The program reads the terminal now: echo is off (its own mode is set)
+ * and the process is blocked in its read. */
+static int reading(void *pid) {
+    struct termios t;
+    return tcgetattr(slave, &t) == 0 && !(t.c_lflag & ECHO) && cap_asleep(pid);
+}
+
+/* A helper process that types @p bytes on the master once this process
+ * waits for them, as a user would. */
+static pid_t typist(const char *bytes) {
+    pid_t reader = getpid();
     pid_t p = fork();
     if (p == 0) {
-        usleep((useconds_t)delay_ms * 1000);
+        if (cap_wait_for(reading, &reader, 5000) != 0) _exit(1);
         ssize_t w = write(master, bytes, strlen(bytes));
-        (void)w;
-        usleep(50000);
-        _exit(0);
+        _exit(w == (ssize_t)strlen(bytes) ? 0 : 1);
     }
     return p;
 }
-static void join(pid_t p) { int st; waitpid(p, &st, 0); }
+static void join(pid_t p) {
+    int st = -1;
+    waitpid(p, &st, 0);
+    CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0, "typed when the program read");
+}
 
 static void cap_tty_size_and_mode(void) {
     open_pty(30, 100);
@@ -113,7 +141,7 @@ static void cap_tty_password(void) {
     char pw[32], out[256];
 
     open_pty(24, 80);
-    pid_t t = typist("secret\n", 150);
+    pid_t t = typist("secret\n");
     int n = tui_tty_read_password(slave, slave, "Password", pw, sizeof pw);
     join(t);
     CHECK_INT(n, 6, "password length");
@@ -133,7 +161,7 @@ static void cap_tty_password(void) {
     close(p[1]);
 
     open_pty(24, 80);
-    t = typist("ab\x7f" "c\r", 150);
+    t = typist("ab\x7f" "c\r");
     n = tui_tty_read_password_masked(slave, slave, "Pass", pw, sizeof pw);
     join(t);
     CHECK_INT(n, 2, "masked length");
@@ -145,7 +173,7 @@ static void cap_tty_password(void) {
     close_pty();
 
     open_pty(24, 80);
-    t = typist("ab\x03", 150);
+    t = typist("ab\x03");
     n = tui_tty_read_password_masked(slave, slave, "Pass", pw, sizeof pw);
     join(t);
     CHECK_INT(n, -1, "Ctrl-C ends the prompt");
@@ -251,7 +279,7 @@ static void cap_lineedit_run(void) {
     char buf[32], out[1024];
     tui_lineedit le;
     tui_lineedit_init(&le, buf, sizeof buf, "ab");
-    pid_t t = typist("cd\r", 150);
+    pid_t t = typist("cd\r");
     int r = tui_lineedit_run(&le, slave, slave, 3, 1, "> ");
     join(t);
     CHECK_INT(r, 1, "Enter");
@@ -261,7 +289,7 @@ static void cap_lineedit_run(void) {
     CHECK_HAS(out, "\x1b[3;", "on terminal row 3");
 
     tui_lineedit_set_text(&le, "");
-    t = typist("\x03", 150);
+    t = typist("\x03");
     r = tui_lineedit_run(&le, slave, slave, 1, 1, "> ");
     join(t);
     CHECK_INT(r, 0, "Ctrl-C cancels");
@@ -282,7 +310,7 @@ static void cap_readline(void) {
     tui_history_init(&h, 4);
     o.history = &h;
     char buf[32], out[1024];
-    pid_t t = typist("hello\r", 150);
+    pid_t t = typist("hello\r");
     int n = tui_readline("$ ", buf, sizeof buf, &o);
     join(t);
     CHECK_INT(n, 5, "length");
@@ -291,10 +319,10 @@ static void cap_readline(void) {
     drain(out, sizeof out);
     CHECK_HAS(out, "$ ", "prompt written");
 
-    t = typist("\x04", 150);
+    t = typist("\x04");
     CHECK_INT(tui_readline("$ ", buf, sizeof buf, &o), TUI_READLINE_EOF, "Ctrl-D is EOF");
     join(t);
-    t = typist("\x03", 150);
+    t = typist("\x03");
     CHECK_INT(tui_readline("$ ", buf, sizeof buf, &o), TUI_READLINE_CANCEL, "Ctrl-C cancels");
     join(t);
     o.timeout_sec = 1;

@@ -15,6 +15,7 @@
 #include "faults.h"
 #include "test_helpers.h"
 #include "tuikit/filechooser.h"
+#include "wait.h"
 
 #include <errno.h>
 #include <pwd.h>
@@ -60,6 +61,17 @@ static int settle(tui_filechooser *fc) {
         poll(&pfd, 1, 10);
     }
     return 0;
+}
+
+static int no_thread_running(void *unused) {
+    (void)unused;
+    return fault_threads_running() == 0;
+}
+
+/* Waits (at most 5 s) until every reader thread has returned: a detached
+ * read outlives its dialog, and must not meet the next test's faults. */
+static int threads_ended(void) {
+    return test_wait_for(no_thread_running, NULL, 5000) == 0;
 }
 
 static int open_at(tui_filechooser *fc, tui_fc_mode mode, const char *sub, const char *filter) {
@@ -613,7 +625,7 @@ static void test_slow_read_does_not_stop_the_keys(void) {
     tui_filechooser_free(&fc);
     ASSERT_EQ_INT(tui_filechooser_open(&fc, NULL, TUI_FC_OPEN, dir, NULL), 0, "open");
     tui_filechooser_free(&fc);                 /* the thread ends on its own */
-    usleep(900 * 1000);
+    ASSERT(threads_ended(), "the freed dialog's reader has ended");
     fault_reset();
     fx_close(&f);
 }
@@ -775,7 +787,7 @@ static void test_faults(void) {
     ASSERT_EQ_INT(tui_filechooser_open(&fc, NULL, TUI_FC_OPEN, g_root, NULL), 0, "a clean open");
     int mallocs = fault_calls(F_MALLOC);
     tui_filechooser_free(&fc);
-    usleep(300 * 1000);
+    ASSERT(threads_ended(), "the clean open's reader has ended");
     int no_read = 0, refused = 0;
     for (int skip = 0; skip < mallocs; skip++) {
         fault_reset();
@@ -788,7 +800,7 @@ static void test_faults(void) {
             if (!tui_filechooser_loading(&fc)) no_read++;
             tui_filechooser_free(&fc);
         }
-        usleep(300 * 1000);
+        ASSERT(threads_ended(), "this open's reader has ended");
     }
     ASSERT(refused >= 1, "an allocation of the open itself can fail");
     ASSERT(no_read >= 1, "and so can the one of the read: the dialog opens, without a list");

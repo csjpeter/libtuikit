@@ -15,6 +15,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <poll.h>
 #include <pthread.h>
 #include <sys/socket.h>
@@ -56,6 +57,7 @@ typedef struct {
 
 static fault g_f[F_COUNT];
 static int   g_opendir_delay_ms;
+static int   g_poll_no_wait;
 static int   g_lie_skip = -1, g_lie_times;
 
 void fault_arm(fault_fn fn, int skip, int times, int err) {
@@ -74,6 +76,11 @@ void fault_reset(void) {
     g_lie_skip = -1;
     g_lie_times = 0;
     g_opendir_delay_ms = 0;
+    g_poll_no_wait = 0;
+}
+
+void fault_poll_no_wait(int on) {
+    g_poll_no_wait = on;
 }
 
 void fault_opendir_delay(int ms) {
@@ -131,8 +138,11 @@ int __wrap_tcsetattr(int fd, int act, const struct termios *t) {
     return hit(F_TCSETATTR) ? -1 : __real_tcsetattr(fd, act, t);
 }
 
+/* With fault_poll_no_wait() on, a timeout has always already passed: the
+ * call returns what a zero timeout gives, so a delay ends without a clock. */
 int __wrap_poll(struct pollfd *fds, nfds_t n, int timeout) {
-    return hit(F_POLL) ? -1 : __real_poll(fds, n, timeout);
+    if (hit(F_POLL)) return -1;
+    return __real_poll(fds, n, g_poll_no_wait && timeout > 0 ? 0 : timeout);
 }
 
 ssize_t __wrap_read(int fd, void *buf, size_t n) {
@@ -150,12 +160,46 @@ int __wrap_socketpair(int d, int t, int p, int sv[2]) {
     return hit(F_SOCKETPAIR) ? -1 : __real_socketpair(d, t, p, sv);
 }
 
-/* pthread_create reports its error as the return value. */
-int __wrap_pthread_create(pthread_t *th, const pthread_attr_t *a, void *(*fn)(void *), void *arg) {
-    if (hit(F_PTHREAD_CREATE)) return errno;
-    return __real_pthread_create(th, a, fn, arg);
+/* Threads the library started that have not returned yet: a test waits for
+ * a detached thread by this count, not by a sleep. */
+static atomic_int g_threads;
+
+typedef struct {
+    void *(*fn)(void *);
+    void *arg;
+} thread_start;
+
+static void *thread_trampoline(void *p) {
+    thread_start st = *(thread_start *)p;
+    free(p);
+    void *ret = st.fn(st.arg);
+    atomic_fetch_sub(&g_threads, 1);
+    return ret;
 }
 
+int fault_threads_running(void) {
+    return atomic_load(&g_threads);
+}
+
+/* pthread_create reports its error as the return value.  The start record
+ * comes from the real malloc: it is the test's, not a call of the library
+ * that a fault counts. */
+int __wrap_pthread_create(pthread_t *th, const pthread_attr_t *a, void *(*fn)(void *), void *arg) {
+    if (hit(F_PTHREAD_CREATE)) return errno;
+    thread_start *st = __real_malloc(sizeof *st);
+    if (!st) return ENOMEM;
+    st->fn = fn;
+    st->arg = arg;
+    atomic_fetch_add(&g_threads, 1);
+    int rc = __real_pthread_create(th, a, thread_trampoline, st);
+    if (rc != 0) {
+        atomic_fetch_sub(&g_threads, 1);
+        free(st);
+    }
+    return rc;
+}
+
+/* The delay is the fault (a slow mount), not a wait of a test: it stands. */
 DIR *__wrap_opendir(const char *path) {
     if (g_opendir_delay_ms > 0) usleep((useconds_t)g_opendir_delay_ms * 1000);
     return __real_opendir(path);

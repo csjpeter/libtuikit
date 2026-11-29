@@ -10,12 +10,14 @@
  * equivalents") is covered here.
  */
 
+#include "faults.h"
 #include "test_helpers.h"
 #include "tty_fixture.h"
 #include "tuikit/tty.h"
 
 #include <errno.h>
 #include <poll.h>
+#include <sys/wait.h>
 #include <termios.h>
 
 int g_tests_run = 0;
@@ -157,18 +159,26 @@ static void test_read_key(void) {
     ASSERT(dt < 2000, "Esc did not hang");
 
     /* An unfinished sequence is dropped after the delay; the key typed
-     * later is the one returned. */
+     * later is the one returned.  The delay passes at once (the poll fault)
+     * and the key is typed when the reader blocks in its read again: no
+     * clock decides whether "k" joins the sequence. */
     tpair_type(&p, "\x1b[1;");
+    ASSERT(test_wait_input(p.slave, 4, 5000) == 0, "the sequence has arrived");
+    fault_poll_no_wait(1);
+    pid_t reader = getpid();
     pid_t pid = fork();
     ASSERT(pid >= 0, "fork");
     if (pid == 0) {
-        usleep(300 * 1000);
+        if (test_wait_asleep(reader, 5000) != 0) _exit(1);
         tpair_type(&p, "k");
         _exit(0);
     }
     ASSERT_EQ_INT(tui_tty_read_key(p.slave, &ev), 1, "a key");
     ASSERT(TUI_EV_IS_CHAR(&ev, 'k'), "k, after the dropped sequence");
-    waitpid(pid, NULL, 0);
+    fault_reset();
+    int typed = -1;
+    waitpid(pid, &typed, 0);
+    ASSERT(WIFEXITED(typed) && WEXITSTATUS(typed) == 0, "typed when the reader blocked");
 
     tui_tty_raw_exit(&st);
     tpair_close_master(&p);
