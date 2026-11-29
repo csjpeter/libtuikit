@@ -35,6 +35,14 @@ void fault_tcgetattr_lies(int skip, int times);
 /* Makes every opendir() wait @p ms milliseconds first: a slow mount (0: off). */
 void fault_opendir_delay(int ms);
 
+/* @p on: every poll() with a positive timeout returns at once, as if the
+ * timeout had passed (a delay such as the ESC delay, run without a clock). */
+void fault_poll_no_wait(int on);
+
+/* Threads started through pthread_create() that have not returned yet
+ * (a detached reader still running after its owner was freed). */
+int fault_threads_running(void);
+
 /* Disarms everything. */
 void fault_reset(void);
 

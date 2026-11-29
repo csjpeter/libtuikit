@@ -6,6 +6,7 @@
 /* Unit tests of tui_buf: appending, formatting, writing to a descriptor. */
 
 #include "test_helpers.h"
+#include "wait.h"
 #include "tuikit/api.h"
 #include "tuikit/buf.h"
 
@@ -135,12 +136,13 @@ static void test_write_fd_nonblocking_full_pipe(void) {
     int p[2];
     ASSERT_EQ_INT(pipe(p), 0, "pipe");
     fcntl(p[1], F_SETFL, O_NONBLOCK);
+    pid_t writer = getpid();
     pid_t pid = fork();
     ASSERT(pid >= 0, "fork");
     if (pid == 0) {
         close(p[1]);
-        /* Drain slowly so the writer meets a full pipe. */
-        usleep(100 * 1000);
+        /* Read only once the writer has met a full pipe and waits on it. */
+        if (test_wait_asleep(writer, 5000) != 0) _exit(2);
         size_t total = 0;
         char buf[4096];
         ssize_t n;

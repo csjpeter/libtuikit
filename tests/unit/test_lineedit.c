@@ -508,11 +508,12 @@ static void test_readline_sigint(void) {
     sigemptyset(&sa.sa_mask);
     sigaction(SIGINT, &sa, &old);
     g_int = 0;
+    pid_t reader = getpid();
     pid_t pid = fork();
     ASSERT(pid >= 0, "fork");
     if (pid == 0) {
-        usleep(150 * 1000);
-        kill(getppid(), SIGINT);
+        if (test_wait_asleep(reader, 5000) != 0) _exit(1);  /* blocked in the read */
+        kill(reader, SIGINT);
         _exit(0);
     }
     tui_readline_opts o;

@@ -47,6 +47,16 @@ static int find(PtySession *s, const char *text, int *row, int *col) {
     return -1;
 }
 
+/* The focus has moved to the buttons: the cursor is hidden and OK is drawn
+ * apart from Cancel (the positions are in @p ctx: OK row, col, Cancel row, col). */
+static int ok_focused(PtySession *s, void *ctx) {
+    const int *b = ctx;
+    int r, c;
+    if (pty_cursor(s, &r, &c) != 0) return 0;
+    return pty_cell_bg(s, b[0], b[1] + 2) != pty_cell_bg(s, b[2], b[3] + 2) ||
+           pty_cell_attr(s, b[0], b[1] + 2) != pty_cell_attr(s, b[2], b[3] + 2);
+}
+
 static void test_appearance(void) {
     PtySession *s = start();
     ASSERT(s != NULL, "start");
@@ -68,7 +78,8 @@ static void test_appearance(void) {
     ASSERT_EQ_INT(cur_r, ir, "cursor in the input");
     ASSERT_EQ_INT(cur_c, ic + 4, "after the value");
     pty_send_str(s, "\t");
-    pty_settle(s, 150);
+    int buttons[4] = { br, bc, cr, cc };
+    ASSERT_EQ_INT(pty_wait_until(s, ok_focused, buttons, 3000), 0, "Tab moves the focus to OK");
     ASSERT_EQ_INT(pty_cursor(s, &cur_r, &cur_c), 0, "no cursor on a button");
     ASSERT(pty_cell_bg(s, br, bc + 2) != pty_cell_bg(s, cr, cc + 2) ||
            (pty_cell_attr(s, br, bc + 2) != pty_cell_attr(s, cr, cc + 2)), "OK is the focused one");

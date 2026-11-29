@@ -28,16 +28,12 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "wait.h"
+
 typedef struct {
     int master;
     int slave;
 } TPair;
-
-static inline int64_t test_now_ms(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-}
 
 static inline int tpair_resize(TPair *p, int rows, int cols) {
     struct winsize ws;
@@ -85,16 +81,15 @@ static inline void tpair_type(TPair *p, const char *s) {
  * started reading.  Typed earlier, the line discipline would echo the keys
  * and act on Ctrl-C itself.  Returns the child's pid, -1 on failure; the
  * child exits 1 if raw mode never came. */
+static inline int tpair_is_raw(void *p) {
+    struct termios t;
+    return tcgetattr(((TPair *)p)->slave, &t) == 0 && !(t.c_lflag & ICANON);
+}
+
 static inline pid_t tpair_type_when_raw(TPair *p, const char *s) {
     pid_t pid = fork();
     if (pid != 0) return pid;
-    int64_t until = test_now_ms() + 5000;
-    for (;;) {
-        struct termios t;
-        if (tcgetattr(p->slave, &t) == 0 && !(t.c_lflag & ICANON)) break;
-        if (test_now_ms() > until) _exit(1);
-        usleep(1000);
-    }
+    if (test_wait_for(tpair_is_raw, p, 5000) != 0) _exit(1);
     tpair_type(p, s);
     _exit(0);
 }

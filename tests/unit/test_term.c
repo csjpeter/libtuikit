@@ -273,17 +273,17 @@ static void test_resize_events(void) {
     /* issue-manager BUG-240: a resize that arrives while the program is
      * drawing -- not waiting -- must still wake the next wait. */
     tpair_resize(&p, 40, 120);
-    raise(SIGWINCH);
-    usleep(20 * 1000);                     /* "drawing" */
+    raise(SIGWINCH);                       /* handled when raise() returns */
     ASSERT_EQ_INT(tui_term_wait(t, 0, NULL, 0, &ev), 1, "resize delivered to a later wait");
     ASSERT_EQ_INT(ev.type, TUI_EV_RESIZE, "type");
     ASSERT_EQ_INT(ev.rows, 40, "rows");
 
     /* Resize while blocked in the wait. */
+    pid_t waiter = getpid();
     pid_t pid = fork();
     ASSERT(pid >= 0, "fork");
     if (pid == 0) {
-        usleep(50 * 1000);
+        if (test_wait_asleep(waiter, 5000) != 0) _exit(1);   /* blocked in the wait */
         tpair_resize(&p, 20, 60);
         kill(getppid(), SIGWINCH);
         _exit(0);
@@ -348,7 +348,7 @@ static void test_extra_fds(void) {
     ASSERT(extra[1].revents & POLLIN, "revents filled in");
     /* Keys and an extra fd both ready: the key is not lost. */
     tpair_type(&p, "k");
-    usleep(10 * 1000);
+    ASSERT(test_wait_input(p.slave, 1, 5000) == 0, "the key has arrived");
     int got_key = 0, got_fd = 0;
     for (int i = 0; i < 2; i++) {
         ASSERT_EQ_INT(tui_term_wait(t, 1000, extra, 2, &ev), 1, "event");
@@ -620,7 +620,7 @@ static void test_sigstop_then_cont(void) {
     }
     char out[256];
     ASSERT(tpair_read_until(&p, ENTER_DEFAULT, out, sizeof(out), 3000) == 0, "child entered");
-    usleep(30 * 1000);
+    ASSERT(test_wait_asleep(pid, 5000) == 0, "child blocked in its wait");
     kill(pid, SIGSTOP);
     int st = 0;
     waitpid(pid, &st, WUNTRACED);

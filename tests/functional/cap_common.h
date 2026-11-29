@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 static int cap_checks, cap_failed;
@@ -130,6 +131,39 @@ static inline char *cap_screen_text(tui_screen *s, char **raw_out) {
     }
     tui_buf_free(&b);
     return out;
+}
+
+/* The one wait of the capability tests (policies/testing-model.md, "Wait
+ * for a condition, not for a clock"): polls @p cond every 10 ms and returns
+ * 0 the moment it holds, -1 at the ceiling @p timeout_ms.  Its own copy:
+ * the capability tests share no code with the unit tests. */
+static inline long long cap_now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static inline int cap_wait_for(int (*cond)(void *), void *arg, int timeout_ms) {
+    long long until = cap_now_ms() + timeout_ms;
+    for (;;) {
+        if (cond(arg)) return 0;
+        if (cap_now_ms() >= until) return -1;
+        struct timespec step = { 0, 10 * 1000000L };
+        while (nanosleep(&step, &step) != 0 && errno == EINTR) {}
+    }
+}
+
+/* 1 when process *@p pid is asleep (state S): blocked in poll() or read(). */
+static inline int cap_asleep(void *pid) {
+    char path[64], buf[512];
+    snprintf(path, sizeof path, "/proc/%d/stat", (int)*(pid_t *)pid);
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    size_t n = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    const char *end = strrchr(buf, ')');
+    return end && end[1] == ' ' && end[2] == 'S';
 }
 
 #endif /* TUIKIT_CAP_COMMON_H */
