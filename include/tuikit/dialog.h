@@ -64,8 +64,7 @@ typedef struct tui_dialog {
                                         HELP: key and description, in pairs */
     int              nitems;       /**< MENU: items; HELP: pairs */
     unsigned char   *checked;      /**< CHECKLIST: 1 for each ticked item (the
-                                        dialog's own copy; read it on OK); a styled
-                                        TEXT dialog keeps its view here (private) */
+                                        dialog's own copy; read it on OK) */
     tui_lineedit     edit;         /**< PROMPT: edits the caller's buffer */
     tui_listview     list;         /**< MENU */
     tui_textview     body;         /* private: the wrapped text */
@@ -162,7 +161,8 @@ TUI_API int tui_dialog_text(tui_dialog *d, const char *title, const char *text);
  * it, the escape sequences taking no column, and the keys are the same.
  * The text's styles are laid over @c fill (tui_sgrview_render(3)); with
  * NO_COLOR set and not empty, its colours are dropped and its attributes
- * kept.
+ * kept. The dialog keeps its private view in @c checked (a text dialog has
+ * no ticks), so the structure keeps its size.
  */
 TUI_API int tui_dialog_text_styled(tui_dialog *d, const char *title, const char *text);
 
