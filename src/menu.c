@@ -27,7 +27,7 @@ typedef struct {
 } piece;
 
 typedef struct {
-    piece piece[TUI_MENU_MAX * 4 + DESC_LINES];
+    piece piece[TUI_MENU_MAX * 6 + DESC_LINES];
     int   n;
     int   sel_row, sel_col, sel_w;   /* the cursor row's fill, sel_w 0: none */
     int   rows;                      /* the canvas: a piece below it is not made */
@@ -68,6 +68,14 @@ static void count_parts(const tui_menu_entry *e, char *n, size_t nsz, char *att,
     if (e->count < 0) return;
     snprintf(n, nsz, "%d", e->count);
     if (e->attention > 0) snprintf(att, asz, "(%d)", e->attention);
+}
+
+/* The log counts "W" and "E"; a count of 0 or below is empty. */
+static void log_parts(const tui_menu *m, int i, char *w, size_t wsz, char *er, size_t esz) {
+    w[0] = er[0] = '\0';
+    if (i != m->log_entry) return;
+    if (m->log_warnings > 0) snprintf(w, wsz, "%d", m->log_warnings);
+    if (m->log_errors > 0) snprintf(er, esz, "%d", m->log_errors);
 }
 
 /* Greedy wrap of @p text into at most DESC_LINES lines of @p width columns,
@@ -112,8 +120,8 @@ static void layout(const tui_menu *m, int rows, int cols, layout_t *ln) {
     ln->rows = rows;
     if (rows <= 0 || cols <= 0 || m->n <= 0) return;
 
-    int lw = 0, cw = 0, nmax = 0, amax = 0;
-    char cn[16], ca[16];
+    int lw = 0, cw = 0, nmax = 0, amax = 0, wmax = 0, emax = 0;
+    char cn[16], ca[16], cwn[16], cen[16];
     char lab[TUI_MENU_MAX][LABEL_MAX];
     for (int i = 0; i < m->n; i++) {
         clean(lab[i], LABEL_MAX, m->entries[i].label);
@@ -122,13 +130,19 @@ static void layout(const tui_menu *m, int rows, int cols, layout_t *ln) {
         count_parts(&m->entries[i], cn, sizeof cn, ca, sizeof ca);
         if (tui_str_width(cn) > nmax) nmax = tui_str_width(cn);
         if (tui_str_width(ca) > amax) amax = tui_str_width(ca);
+        log_parts(m, i, cwn, sizeof cwn, cen, sizeof cen);
+        if (tui_str_width(cwn) > wmax) wmax = tui_str_width(cwn);
+        if (tui_str_width(cen) > emax) emax = tui_str_width(cen);
     }
-    /* N is right-aligned in its column, so that the (M) parts line up. */
+    /* N is right-aligned in its column, so that the (M) parts line up; the log
+     * counts follow in two columns of their own, W right-aligned, E after it. */
     cw = nmax + (amax > 0 ? 1 + amax : 0);
-    int room = cols - PREFIX - (cw > 0 ? GAP + cw : 0);
+    int gw = wmax + (wmax > 0 && emax > 0 ? 1 : 0) + emax;
+    int tail = (cw > 0 ? GAP + cw : 0) + (gw > 0 ? GAP + gw : 0);
+    int room = cols - PREFIX - tail;
     if (room < 1) room = 1;
     if (lw > room) lw = room;
-    int blockw = PREFIX + lw + (cw > 0 ? GAP + cw : 0);
+    int blockw = PREFIX + lw + tail;
 
     /* The block and its description together are centred. */
     /* The block is sized for the longest description (DESC_LINES), so the entries keep
@@ -145,6 +159,7 @@ static void layout(const tui_menu *m, int rows, int cols, layout_t *ln) {
 
     tui_style text = tui_scheme_style(TUI_ROLE_TEXT);
     tui_style warn = tui_scheme_style(TUI_ROLE_WARNING);
+    tui_style err = tui_scheme_style(TUI_ROLE_ERROR);
     tui_style sel = tui_selection_style();
     for (int i = 0; i < m->n; i++) {
         int row = top + i;
@@ -160,6 +175,10 @@ static void layout(const tui_menu *m, int rows, int cols, layout_t *ln) {
         int ccol = left + PREFIX + lw + GAP;
         if (cn[0]) add(ln, row, ccol + nmax - tui_str_width(cn), cn, t);
         if (ca[0]) add(ln, row, ccol + nmax + 1, ca, w);
+        log_parts(m, i, cwn, sizeof cwn, cen, sizeof cen);
+        int gcol = ccol + (cw > 0 ? cw + GAP : 0);
+        if (cwn[0]) add(ln, row, gcol + wmax - tui_str_width(cwn), cwn, w);
+        if (cen[0]) add(ln, row, gcol + wmax + (wmax > 0 ? 1 : 0), cen, cur ? on_selection(err, sel) : err);
         if (cur) {
             ln->sel_row = row;
             ln->sel_col = left;
@@ -197,6 +216,14 @@ int tui_menu_set(tui_menu *m, const tui_menu_entry *entries, int n, int selected
     m->n = n;
     m->selected = 0;
     tui_menu_select(m, selected);
+    return 0;
+}
+
+int tui_menu_set_log_counts(tui_menu *m, int entry, int warnings, int errors) {
+    if (!m || entry < 0 || entry >= TUI_MENU_MAX) { errno = EINVAL; return -1; }
+    m->log_entry = entry;
+    m->log_warnings = warnings;
+    m->log_errors = errors;
     return 0;
 }
 

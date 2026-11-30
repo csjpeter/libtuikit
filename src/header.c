@@ -6,6 +6,7 @@
 #include "tuikit/header.h"
 #include "tuikit/text.h"
 
+#include <errno.h>
 #include <string.h>
 
 #define LEAD 1   /* a blank before the left text and after the name */
@@ -96,10 +97,22 @@ void tui_header_set_right(tui_header *h, const char *text) {
     if (h) clean(h->right, sizeof(h->right), text ? text : "");
 }
 
-void tui_header_set_notice(tui_header *h, const char *text, tui_style style) {
-    if (!h || h->standing) return;
+/* Whether @p st is the error role of the active scheme: the only role the
+ * header draws (a severe error; a warning or an information goes to the
+ * program's log). */
+static int is_error_role(tui_style st) {
+    tui_style err = tui_scheme_style(TUI_ROLE_ERROR);
+    return st.fg == err.fg && st.bg == err.bg && st.attrs == err.attrs;
+}
+
+int tui_header_set_notice(tui_header *h, const char *text, tui_style style) {
+    if (!h) { errno = EINVAL; return -1; }
+    int empty = !text || !text[0];
+    if (!empty && !is_error_role(style)) { errno = EINVAL; return -1; }
+    if (h->standing) return 0;
     clean(h->notice, sizeof(h->notice), text ? text : "");
-    h->notice_style = on_bar(h, style);
+    h->notice_style = on_bar(h, tui_scheme_style(TUI_ROLE_ERROR));
+    return 0;
 }
 
 void tui_header_set_warning(tui_header *h, const char *text) {

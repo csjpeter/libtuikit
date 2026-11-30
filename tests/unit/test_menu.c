@@ -493,6 +493,106 @@ static void test_statusline_position_text(void) {
     tui_statusline_free(&sl);
 }
 
+/* The log counts of the Log entry (owner, 2026-11-29): W (warnings not yet
+ * acknowledged) and E (errors and fatals) after the count; a zero is not drawn. */
+static const tui_menu_entry ELOG[] = {
+    { "Tickets", 12, 3, NULL },
+    { "Log",     -1, 0, NULL },
+};
+
+static void test_log_counts(void) {
+    tui_menu m;
+    tui_menu_init(&m);
+    tui_menu_set(&m, ELOG, 2, 0);
+    const char *none = fmt(&m, 2, 40);
+    char before[256];
+    snprintf(before, sizeof before, "%s", none);
+    ASSERT_EQ_STR(before, "          > 1  Tickets  12 (3)\n            2  Log\n", "no counts set");
+    ASSERT_EQ_INT(tui_menu_set_log_counts(&m, 1, 4, 2), 0, "set");
+    ASSERT_EQ_STR(fmt(&m, 2, 40),
+        "       > 1  Tickets  12 (3)\n"
+        "         2  Log              4 2\n",
+        "both counts, in their own columns after the count");
+    ASSERT_EQ_INT(tui_menu_set_log_counts(&m, 1, 0, 2), 0, "warnings acknowledged");
+    ASSERT_EQ_STR(fmt(&m, 2, 40),
+        "        > 1  Tickets  12 (3)\n"
+        "          2  Log              2\n",
+        "no warning: only the errors");
+    tui_menu_set_log_counts(&m, 1, 4, 0);
+    ASSERT_EQ_STR(fmt(&m, 2, 40),
+        "        > 1  Tickets  12 (3)\n"
+        "          2  Log              4\n",
+        "no error: only the warnings");
+    tui_menu_set_log_counts(&m, 1, -3, 0);
+    ASSERT_EQ_STR(fmt(&m, 2, 40), before, "zero (or below): nothing, and no column");
+    tui_menu_set_log_counts(&m, 0, 123, 45);
+    ASSERT_EQ_STR(fmt(&m, 2, 40),
+        "      > 1  Tickets  12 (3)  123 45\n"
+        "        2  Log\n",
+        "another entry carries them; one entry at a time");
+    tui_menu_set(&m, ELOG, 1, 0);
+    ASSERT_EQ_STR(fmt(&m, 1, 40), "      > 1  Tickets  12 (3)  123 45\n", "tui_menu_set keeps them");
+    tui_menu_set_log_counts(&m, 1, 7, 7);
+    ASSERT_EQ_STR(fmt(&m, 1, 40), "          > 1  Tickets  12 (3)\n", "an entry the menu does not have: not drawn");
+    errno = 0;
+    ASSERT_EQ_INT(tui_menu_set_log_counts(&m, -1, 1, 1), -1, "a negative entry");
+    ASSERT_EQ_INT(errno, EINVAL, "EINVAL");
+    errno = 0;
+    ASSERT_EQ_INT(tui_menu_set_log_counts(&m, TUI_MENU_MAX, 1, 1), -1, "past the last entry");
+    ASSERT_EQ_INT(errno, EINVAL, "EINVAL");
+    errno = 0;
+    ASSERT_EQ_INT(tui_menu_set_log_counts(NULL, 0, 1, 1), -1, "NULL menu");
+    ASSERT_EQ_INT(errno, EINVAL, "EINVAL");
+}
+
+/* The emulated screen: the grid and the colours of each count. */
+static void test_render_log_counts(void) {
+    Fx f;
+    ASSERT(fx_open(&f, 2, 40) == 0, "fixtures");
+    tui_menu m;
+    tui_menu_init(&m);
+    tui_menu_set(&m, ELOG, 2, 0);
+    tui_menu_set_log_counts(&m, 1, 4, 2);
+    fx_show(&f, &m);
+    char row[128];
+    ASSERT_EQ_STR(pty_row_text(f.s, 1, row, sizeof row), "         2  Log              4 2", "the Log row");
+    int warn_fg = pty_cell_fg(f.s, 0, 24);   /* the (3) of Tickets: the warning colour */
+    ASSERT_EQ_STR(pty_cell_text(f.s, 0, 24), "(", "(3)");
+    ASSERT_EQ_STR(pty_cell_text(f.s, 1, 29), "4", "W");
+    ASSERT_EQ_INT(pty_cell_fg(f.s, 1, 29), warn_fg, "W: the warning colour (orange)");
+    ASSERT_EQ_INT(pty_cell_attr(f.s, 1, 29) & PTY_ATTR_BOLD, PTY_ATTR_BOLD, "W: bold");
+    ASSERT_EQ_STR(pty_cell_text(f.s, 1, 31), "2", "E");
+    ASSERT_EQ_INT(pty_cell_fg(f.s, 1, 31), 31, "E: the error colour (red)");
+    ASSERT_EQ_INT(pty_cell_attr(f.s, 1, 31) & PTY_ATTR_BOLD, PTY_ATTR_BOLD, "E: bold");
+    ASSERT(warn_fg != 31, "the two colours differ");
+    ASSERT(pty_cell_fg(f.s, 1, 12) != warn_fg && pty_cell_fg(f.s, 1, 12) != 31, "the label is in neither");
+    ASSERT_EQ_INT(pty_cell_attr(f.s, 1, 30), 0, "the blank between them is plain");
+
+    /* On the cursor row the counts keep their colours over the selection. */
+    tui_menu_select(&m, 1);
+    fx_show(&f, &m);
+    ASSERT_EQ_INT(pty_cell_fg(f.s, 1, 29), warn_fg, "W on the cursor row");
+    ASSERT_EQ_INT(pty_cell_fg(f.s, 1, 31), 31, "E on the cursor row");
+    ASSERT_EQ_INT(sig(f.s, 1, 29), sig(f.s, 1, 12), "W inside the selection bar");
+    ASSERT_EQ_INT(sig(f.s, 1, 31), sig(f.s, 1, 12), "E inside the selection bar");
+    ASSERT(sig(f.s, 1, 32) != sig(f.s, 1, 12), "the bar ends with E, the end of the block");
+
+    /* Each count alone, and none. */
+    tui_menu_select(&m, 0);
+    tui_menu_set_log_counts(&m, 1, 0, 2);
+    fx_show(&f, &m);
+    ASSERT_EQ_STR(pty_row_text(f.s, 1, row, sizeof row), "          2  Log              2", "the errors only");
+    ASSERT_EQ_INT(pty_cell_fg(f.s, 1, 30), 31, "red");
+    tui_menu_set_log_counts(&m, 1, 4, 0);
+    fx_show(&f, &m);
+    ASSERT_EQ_STR(pty_row_text(f.s, 1, row, sizeof row), "          2  Log              4", "the warnings only");
+    ASSERT_EQ_INT(pty_cell_fg(f.s, 1, 30), warn_fg, "orange");
+    tui_menu_set_log_counts(&m, 1, 0, 0);
+    fx_show(&f, &m);
+    ASSERT_EQ_STR(pty_row_text(f.s, 1, row, sizeof row), "            2  Log", "none");
+    fx_close(&f);
+}
+
 static const TestCase tests[] = {
     TEST_CASE(test_layout_exact),
     TEST_CASE(test_recentres_on_resize),
@@ -509,6 +609,8 @@ static const TestCase tests[] = {
     TEST_CASE(test_render_screen),
     TEST_CASE(test_format_limits),
     TEST_CASE(test_statusline_position_text),
+    TEST_CASE(test_log_counts),
+    TEST_CASE(test_render_log_counts),
 };
 
 int main(int argc, char **argv) {

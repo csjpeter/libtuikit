@@ -431,6 +431,7 @@ name the ticket that closes the gap; there is none now.
 | `tui_menu_select` | `tests/functional/cap_widgets.c` | `cap_menu` |
 | `tui_menu_selected` | `tests/functional/cap_widgets.c` | `cap_menu` |
 | `tui_menu_set` | `tests/functional/cap_widgets.c` | `cap_menu` |
+| `tui_menu_set_log_counts` | `tests/functional/cap_widgets.c` | `cap_menu` |
 
 ## Tab row
 

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (c) 2026 Peter Csaszar (Császár Péter) */
 /* Created: 2026-11-09 */
-/* Unit tests of tui_header: notice placement and clipping, standing warning, colours. */
+/* Unit tests of tui_header: notice placement and clipping, only a severe error, standing error, colours. */
 
 /*
  * The bar is rendered, fed to libptytest's emulator and compared cell by
@@ -14,6 +14,7 @@
 #include "tuikit/statusline.h"
 #include "tuikit/text.h"
 
+#include <errno.h>
 #include <stdlib.h>
 
 int g_tests_run = 0;
@@ -61,7 +62,7 @@ static void test_left_and_name(void) {
 static void test_notice_placement(void) {
     tui_header h;
     setup(&h);
-    tui_header_set_notice(&h, "Saved 3 messages", TUI_STYLE_OK);
+    tui_header_set_notice(&h, "Saved 3 messages", TUI_STYLE_ERROR);
     ASSERT_EQ_STR(fmt(&h, 60), " Inbox (42)  Saved 3 messages                     email-tui",
                   "the notice follows the view, the name stays right");
     ASSERT_EQ_STR(tui_header_notice(&h), "Saved 3 messages", "readable");
@@ -74,7 +75,7 @@ static void test_notice_placement(void) {
 static void test_clipping_order(void) {
     tui_header h;
     setup(&h);
-    tui_header_set_notice(&h, "Saved 3 messages", TUI_STYLE_OK);
+    tui_header_set_notice(&h, "Saved 3 messages", TUI_STYLE_ERROR);
     /* 1+10+2+16 = 29, +1+9+1 = 40: exact fit. */
     ASSERT_EQ_STR(fmt(&h, 40), " Inbox (42)  Saved 3 messages email-tui", "exact fit");
     /* One column less: the left side gives way first. */
@@ -96,7 +97,7 @@ static void test_clipping_order(void) {
 static void test_plain_notice_clears_on_key(void) {
     tui_header h;
     setup(&h);
-    tui_header_set_notice(&h, "Sent", TUI_STYLE_OK);
+    tui_header_set_notice(&h, "Sent", TUI_STYLE_ERROR);
     tui_event rz;
     memset(&rz, 0, sizeof(rz));
     rz.type = TUI_EV_RESIZE;
@@ -108,15 +109,15 @@ static void test_plain_notice_clears_on_key(void) {
     ASSERT_EQ_INT(tui_header_handle(&h, &k), TUI_HEADER_CHANGED, "a key clears it");
     ASSERT_EQ_STR(tui_header_notice(&h), "", "gone");
     ASSERT_EQ_INT(tui_header_handle(&h, &k), TUI_HEADER_IGNORED, "nothing left: the key is the program's");
-    tui_header_set_notice(&h, "x", TUI_STYLE_OK);
+    tui_header_set_notice(&h, "x", TUI_STYLE_ERROR);
     tui_event paste;
     memset(&paste, 0, sizeof(paste));
     paste.type = TUI_EV_PASTE;
     paste.paste = "abc";
     paste.paste_len = 3;
     ASSERT_EQ_INT(tui_header_handle(&h, &paste), TUI_HEADER_CHANGED, "a paste clears it too");
-    tui_header_set_notice(&h, "y", TUI_STYLE_OK);
-    tui_header_set_notice(&h, NULL, TUI_STYLE_OK);
+    tui_header_set_notice(&h, "y", TUI_STYLE_ERROR);
+    ASSERT_EQ_INT(tui_header_set_notice(&h, NULL, TUI_STYLE_OK), 0, "clearing takes any style");
     ASSERT_EQ_STR(tui_header_notice(&h), "", "NULL clears a plain notice");
 }
 
@@ -130,15 +131,15 @@ static void test_warning_stands(void) {
     for (int i = 0; i < 3; i++)
         ASSERT_EQ_INT(tui_header_handle(&h, &k), TUI_HEADER_IGNORED, "a key does not clear a warning");
     ASSERT_EQ_INT(tui_header_warning_active(&h), 1, "still there after the keys");
-    tui_header_set_notice(&h, "Saved", TUI_STYLE_OK);
-    ASSERT_EQ_STR(tui_header_notice(&h), "Sync failed: no route", "the warning wins over a plain notice");
+    ASSERT_EQ_INT(tui_header_set_notice(&h, "Send failed", TUI_STYLE_ERROR), 0, "accepted");
+    ASSERT_EQ_STR(tui_header_notice(&h), "Sync failed: no route", "the standing error wins over a plain notice");
     tui_header_set_warning(&h, "Disk full");
     ASSERT_EQ_STR(tui_header_notice(&h), "Disk full", "another warning replaces it");
     tui_header_clear_warning(&h);
     ASSERT_EQ_INT(tui_header_warning_active(&h), 0, "cleared on request");
     ASSERT_EQ_STR(tui_header_notice(&h), "", "nothing shows");
-    tui_header_set_notice(&h, "Saved", TUI_STYLE_OK);
-    ASSERT_EQ_STR(tui_header_notice(&h), "Saved", "a notice works again");
+    tui_header_set_notice(&h, "Send failed", TUI_STYLE_ERROR);
+    ASSERT_EQ_STR(tui_header_notice(&h), "Send failed", "a notice works again");
     tui_header_set_warning(&h, "bad");
     tui_header_set_warning(&h, "");
     ASSERT_EQ_INT(tui_header_warning_active(&h), 0, "an empty warning clears it");
@@ -151,9 +152,9 @@ static void test_warning_stands(void) {
 static void test_warning_replaces_plain_notice(void) {
     tui_header h;
     setup(&h);
-    tui_header_set_notice(&h, "Saved", TUI_STYLE_OK);
+    tui_header_set_notice(&h, "Send failed", TUI_STYLE_ERROR);
     tui_header_set_warning(&h, "Sync failed");
-    ASSERT_EQ_STR(tui_header_notice(&h), "Sync failed", "the warning replaces a plain notice");
+    ASSERT_EQ_STR(tui_header_notice(&h), "Sync failed", "the standing error replaces a plain notice");
     tui_event k = key('x');
     tui_header_handle(&h, &k);
     ASSERT_EQ_STR(tui_header_notice(&h), "Sync failed", "and stays");
@@ -169,7 +170,7 @@ static void test_statusline_unchanged_by_messages(void) {
     char before[256], after[256];
     tui_statusline_format(&sl, 60, before, sizeof(before));
     tui_header_set_warning(&h, "Sync failed");
-    tui_header_set_notice(&h, "Saved", TUI_STYLE_OK);
+    tui_header_set_notice(&h, "Send failed", TUI_STYLE_ERROR);
     tui_statusline_format(&sl, 60, after, sizeof(after));
     ASSERT_EQ_STR(after, before, "the bottom line keeps the keys");
     ASSERT_EQ_STR(before, " Enter open  q quit  ? help", "hints and help");
@@ -203,20 +204,17 @@ static void test_render_bar_and_colours(void) {
     ASSERT_EQ_INT(pty_cell_bg(s, 0, 39), 44, "the bar runs to the edge");
     ASSERT_EQ_INT(pty_cell_bg(s, 1, 1), PTY_COLOR_DEFAULT, "the row below is the terminal's own");
 
-    tui_header_set_notice(&h, "Saved", TUI_STYLE_OK);
+    tui_header_set_notice(&h, "Send failed", TUI_STYLE_ERROR);
     show(scr, s, &h);
-    ASSERT_EQ_STR(pty_row_text(s, 0, b, sizeof(b)), " Inbox (42)  Saved"
-                  "            email-tui", "ok notice");
-    ASSERT_EQ_INT(pty_cell_fg(s, 0, 14), 32, "ok: green letters");
+    ASSERT_EQ_STR(pty_row_text(s, 0, b, sizeof(b)), " Inbox (42)  Send failed"
+                  "      email-tui", "error notice");
+    ASSERT_EQ_INT(pty_cell_fg(s, 0, 14), 31, "error: red letters");
     ASSERT_EQ_INT(pty_cell_bg(s, 0, 14), bar_bg, "on the bar, not a box");
+    ASSERT_EQ_INT(pty_cell_attr(s, 0, 14) & PTY_ATTR_BOLD, PTY_ATTR_BOLD, "bold");
     ASSERT_EQ_INT(pty_cell_bg(s, 0, 1), bar_bg, "the view keeps the bar");
     ASSERT_EQ_INT(pty_cell_bg(s, 0, 31), bar_bg, "and so does the name");
-
-    tui_header_set_notice(&h, "Fetching", TUI_STYLE_PROGRESS);
-    show(scr, s, &h);
-    ASSERT_EQ_INT(pty_cell_fg(s, 0, 14), 33, "progress: yellow letters");
-    ASSERT_EQ_INT(pty_cell_bg(s, 0, 14), bar_bg, "on the bar");
-    ASSERT_EQ_INT(pty_cell_attr(s, 0, 14) & PTY_ATTR_ITALIC, PTY_ATTR_ITALIC, "and italic");
+    tui_event k0 = key('j');
+    tui_header_handle(&h, &k0);
 
     tui_header_set_warning(&h, "Sync failed");
     show(scr, s, &h);
@@ -274,12 +272,14 @@ static void test_format_limits_and_null(void) {
     memset(big, 'x', sizeof(big));
     big[300] = '\0';
     tui_header_set_left(&h, big);
-    tui_header_set_notice(&h, big, TUI_STYLE_OK);
+    tui_header_set_notice(&h, big, TUI_STYLE_ERROR);
     ASSERT_EQ_INT((int)strlen(tui_header_notice(&h)), 255, "a long notice is cut");
     tui_header_init(NULL);
     tui_header_set_left(NULL, "x");
     tui_header_set_right(NULL, "x");
-    tui_header_set_notice(NULL, "x", TUI_STYLE_OK);
+    errno = 0;
+    ASSERT_EQ_INT(tui_header_set_notice(NULL, "x", TUI_STYLE_ERROR), -1, "NULL bar refused");
+    ASSERT_EQ_INT(errno, EINVAL, "EINVAL");
     tui_header_set_warning(NULL, "x");
     tui_header_clear_warning(NULL);
     ASSERT_EQ_STR(tui_header_notice(NULL), "", "NULL notice");
@@ -287,6 +287,84 @@ static void test_format_limits_and_null(void) {
     tui_event k = key('x');
     ASSERT_EQ_INT(tui_header_handle(NULL, &k), TUI_HEADER_IGNORED, "NULL bar");
     ASSERT_EQ_INT(tui_header_handle(&h, NULL), TUI_HEADER_IGNORED, "NULL event");
+}
+
+/* ── Only a severe error (owner, 2026-11-29) ─────────────────────────── */
+
+static void test_only_error_role_is_shown(void) {
+    tui_header h;
+    setup(&h);
+    static const char *const names[] = { "ok", "progress", "warning", "information", "hint", "header" };
+    tui_style styles[6];
+    styles[0] = TUI_STYLE_OK;
+    styles[1] = TUI_STYLE_PROGRESS;
+    styles[2] = TUI_STYLE_WARNING;
+    styles[3] = TUI_STYLE_DEFAULT;
+    styles[4] = TUI_STYLE_HINT;
+    styles[5] = TUI_STYLE_HEADER;
+    for (int i = 0; i < 6; i++) {
+        errno = 0;
+        ASSERT_EQ_INT(tui_header_set_notice(&h, "Saved", styles[i]), -1, names[i]);
+        ASSERT_EQ_INT(errno, EINVAL, "EINVAL");
+        ASSERT_EQ_STR(tui_header_notice(&h), "", "nothing shows");
+    }
+    ASSERT_EQ_STR(fmt(&h, 40), " Inbox (42)                   email-tui", "the bar is empty");
+    ASSERT_EQ_INT(tui_header_set_notice(&h, "Send failed", TUI_STYLE_ERROR), 0, "an error is shown");
+    ASSERT_EQ_INT(tui_header_set_notice(&h, "Retrying", TUI_STYLE_WARNING), -1, "a warning is refused");
+    ASSERT_EQ_STR(tui_header_notice(&h), "Send failed", "and the error stays");
+    tui_style near = TUI_STYLE_ERROR;
+    near.attrs = 0;
+    ASSERT_EQ_INT(tui_header_set_notice(&h, "x", near), -1, "red without bold is not the role");
+    ASSERT_EQ_INT(tui_header_set_notice(&h, "", TUI_STYLE_WARNING), 0, "an empty text clears, any style");
+    ASSERT_EQ_STR(tui_header_notice(&h), "", "cleared");
+}
+
+/* The grid and the colours, cell by cell: none, a severe error, a warning, an information. */
+static void test_render_error_warning_info_none(void) {
+    tui_screen *scr = tui_screen_new(2, 40);
+    PtySession *s = pty_open(40, 2);
+    ASSERT(scr && s, "fixtures");
+    tui_header h;
+    setup(&h);
+    char none[128], b[128];
+    int none_fg[40], none_bg[40], none_at[40];
+    show(scr, s, &h);
+    pty_row_text(s, 0, none, sizeof(none));
+    ASSERT_EQ_STR(none, " Inbox (42)                   email-tui", "none: the grid");
+    for (int c = 0; c < 40; c++) {
+        none_fg[c] = pty_cell_fg(s, 0, c);
+        none_bg[c] = pty_cell_bg(s, 0, c);
+        none_at[c] = pty_cell_attr(s, 0, c);
+        ASSERT_EQ_INT(none_bg[c], 44, "none: the blue bar over the whole row");
+    }
+
+    static const char *const what[] = { "a warning", "an information" };
+    tui_style refused[2];
+    refused[0] = TUI_STYLE_WARNING;
+    refused[1] = TUI_STYLE_DEFAULT;
+    for (int i = 0; i < 2; i++) {
+        tui_header_set_notice(&h, "Retrying", refused[i]);
+        show(scr, s, &h);
+        ASSERT_EQ_STR(pty_row_text(s, 0, b, sizeof(b)), none, what[i]);
+        int same = 1;
+        for (int c = 0; c < 40; c++)
+            if (pty_cell_fg(s, 0, c) != none_fg[c] || pty_cell_bg(s, 0, c) != none_bg[c] ||
+                pty_cell_attr(s, 0, c) != none_at[c]) same = 0;
+        ASSERT(same, "is not drawn: every cell as with none");
+    }
+
+    tui_header_set_notice(&h, "Sync failed", TUI_STYLE_ERROR);
+    show(scr, s, &h);
+    ASSERT_EQ_STR(pty_row_text(s, 0, b, sizeof(b)), " Inbox (42)  Sync failed      email-tui", "a severe error");
+    for (int c = 13; c < 24; c++) {
+        ASSERT_EQ_INT(pty_cell_fg(s, 0, c), 31, "red letters");
+        ASSERT_EQ_INT(pty_cell_attr(s, 0, c) & PTY_ATTR_BOLD, PTY_ATTR_BOLD, "bold");
+    }
+    for (int c = 0; c < 40; c++)
+        ASSERT_EQ_INT(pty_cell_bg(s, 0, c), 44, "on the bar, the whole row");
+    ASSERT_EQ_INT(pty_cell_fg(s, 0, 1), none_fg[1], "the view keeps its colour");
+    pty_close(s);
+    tui_screen_free(scr);
 }
 
 static const TestCase tests[] = {
@@ -300,6 +378,8 @@ static const TestCase tests[] = {
     TEST_CASE(test_render_bar_and_colours),
     TEST_CASE(test_render_narrow_and_edges),
     TEST_CASE(test_format_limits_and_null),
+    TEST_CASE(test_only_error_role_is_shown),
+    TEST_CASE(test_render_error_warning_info_none),
 };
 
 int main(int argc, char **argv) {

@@ -399,10 +399,12 @@ static void test_menu(void) {
     static const tui_menu_entry e[] = {
         { "Tickets", 12, 3, "The tickets." },
         { "Agents",   2, 1, "The agents." },
+        { "Log",     -1, 0, "The log." },
     };
     tui_menu m;
     tui_menu_init(&m);
-    tui_menu_set(&m, e, 2, 0);
+    tui_menu_set(&m, e, 3, 0);
+    tui_menu_set_log_counts(&m, 2, 47, 59);
     Fx f;
     ASSERT(fx_open(&f, 12, 40) == 0, "fixtures");
     tui_screen_clear(f.scr, TUI_STYLE_DEFAULT);
@@ -414,6 +416,15 @@ static void test_menu(void) {
     EXPECT_AT(&f, "Agents", IDX(C_TEXT_FG), IDX(C_TEXT_BG), 0); /* the text colour */
     EXPECT_AT(&f, "2  ", IDX(C_TEXT_FG), IDX(C_TEXT_BG), 0);    /* the hot key: the text colour */
     EXPECT_AT(&f, "The tickets.", IDX(C_TEXT_FG), IDX(C_TEXT_BG), 0);
+    /* The log counts: unacknowledged warnings orange, errors and fatals red. */
+    EXPECT_AT(&f, "47", IDX(C_WARN_FG), ANY, PTY_ATTR_BOLD);
+    EXPECT_AT(&f, "59", IDX(C_ERR_FG), ANY, PTY_ATTR_BOLD);
+    tui_menu_select(&m, 2);
+    tui_screen_clear(f.scr, TUI_STYLE_DEFAULT);
+    tui_menu_render(&m, tui_canvas_of(f.scr));
+    fx_show(&f);
+    EXPECT_AT(&f, "47", IDX(C_WARN_FG), IDX(C_SEL_BG), PTY_ATTR_BOLD);   /* on the cursor row */
+    EXPECT_AT(&f, "59", IDX(C_ERR_FG), IDX(C_SEL_BG), PTY_ATTR_BOLD);
     fx_close(&f);
 }
 
@@ -442,7 +453,7 @@ static void test_statusline(void) {
     fx_close(&f);
 }
 
-/* ── Header (the notice in the roles ok, error, progress) ──────────── */
+/* ── Header (the notice in the error role only) ────────────────────── */
 
 static void test_header(void) {
     ASSERT_EQ_INT(use_scheme(g_scheme), 0, "the test scheme loads");
@@ -458,16 +469,22 @@ static void test_header(void) {
     EXPECT_AT(&f, "Inbox", IDX(C_HEAD_FG), IDX(C_HEAD_BG), PTY_ATTR_BOLD);   /* the bar */
     EXPECT_AT(&f, "mail", IDX(C_HEAD_FG), IDX(C_HEAD_BG), PTY_ATTR_BOLD);
 
-    tui_header_set_notice(&h, "Done", TUI_STYLE_OK);
+    /* Only a severe error is drawn (owner, 2026-11-29): ok, progress and
+     * warning are refused and leave the bar as it was. */
+    ASSERT_EQ_INT(tui_header_set_notice(&h, "Done", TUI_STYLE_OK), -1, "ok refused");
+    ASSERT_EQ_INT(tui_header_set_notice(&h, "Working", TUI_STYLE_PROGRESS), -1, "progress refused");
+    ASSERT_EQ_INT(tui_header_set_notice(&h, "Slow", TUI_STYLE_WARNING), -1, "warning refused");
     tui_header_render(&h, all);
     fx_show(&f);
-    EXPECT_AT(&f, "Done", IDX(C_OK_FG), IDX(C_HEAD_BG), PTY_ATTR_BOLD);
-    EXPECT_AT(&f, "Inbox", IDX(C_HEAD_FG), IDX(C_HEAD_BG), PTY_ATTR_BOLD);
+    int r, c;
+    ASSERT(!find(&f, "Done", &r, &c) && !find(&f, "Working", &r, &c) && !find(&f, "Slow", &r, &c),
+           "none of them is drawn");
 
-    tui_header_set_notice(&h, "Working", TUI_STYLE_PROGRESS);
+    ASSERT_EQ_INT(tui_header_set_notice(&h, "Lost", TUI_STYLE_ERROR), 0, "an error is shown");
     tui_header_render(&h, all);
     fx_show(&f);
-    EXPECT_AT(&f, "Working", IDX(C_PROG_FG), IDX(C_HEAD_BG), PTY_ATTR_ITALIC);
+    EXPECT_AT(&f, "Lost", IDX(C_ERR_FG), IDX(C_HEAD_BG), PTY_ATTR_BOLD);
+    EXPECT_AT(&f, "Inbox", IDX(C_HEAD_FG), IDX(C_HEAD_BG), PTY_ATTR_BOLD);
 
     tui_header_set_warning(&h, "Failed");
     tui_header_render(&h, all);
