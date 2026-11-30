@@ -1,4 +1,4 @@
-# The ABI of libtuikit.so.2, checked by tests/unit/check_abi.sh (TUI-15).
+# The ABI of libtuikit.so.3, checked by tests/unit/check_abi.sh (TUI-15).
 #
 # Within one SOVERSION a program built against any release runs on every
 # later one, so no struct below changes its size or alignment and no
@@ -6,8 +6,9 @@
 # (and a new record, abi/libtuikit<N>.abi).  New structs and functions are
 # added here as they are added to the headers.
 #
-# This record starts SOVERSION 2 (2.0.0, TUI-135): tui_scheme grew by the role
-# warning.  libtuikit.so.1 is recorded in abi/libtuikit1.abi no more.
+# This record starts SOVERSION 3 (3.0.0, TUI-153): tui_menu grew by the log
+# counts of the Log entry, and tui_header_set_notice() returns int and draws
+# a severe error only.  libtuikit.so.2 is recorded in abi/libtuikit2.abi no more.
 #
 # size <struct> <bytes> <alignment>   symbol <exported function>
 arch x86_64
@@ -34,7 +35,7 @@ size tui_lineedit 104 8
 size tui_listview 16 4
 size tui_mdline 24 8
 size tui_mdview 80 8
-size tui_menu 16 8
+size tui_menu 32 8
 size tui_menu_entry 24 8
 size tui_readline_opts 32 8
 size tui_rect 16 4
@@ -216,6 +217,7 @@ symbol tui_menu_render
 symbol tui_menu_select
 symbol tui_menu_selected
 symbol tui_menu_set
+symbol tui_menu_set_log_counts
 symbol tui_nav_key
 symbol tui_readline
 symbol tui_readline_opts_init

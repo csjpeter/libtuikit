@@ -14,7 +14,7 @@ the header bar: view, program name and a notice area
 .BI "void tui_header_init(tui_header *" h );
 .BI "void tui_header_set_left(tui_header *" h ", const char *" text );
 .BI "void tui_header_set_right(tui_header *" h ", const char *" text );
-.BI "void tui_header_set_notice(tui_header *" h ", const char *" text ", tui_style " style );
+.BI "int  tui_header_set_notice(tui_header *" h ", const char *" text ", tui_style " style );
 .BI "void tui_header_set_warning(tui_header *" h ", const char *" text );
 .BI "void tui_header_clear_warning(tui_header *" h );
 .BI "const char *tui_header_notice(const tui_header *" h );
@@ -28,8 +28,8 @@ the header bar: view, program name and a notice area
 is the top bar of a program, drawn on the first row of a canvas in the scheme's
 header role.
 It holds the view (and at most one count or filter) on the left, the program's
-name on the right, and between them a notice area for messages and standing
-warnings; the key hints stay on the bottom line,
+name on the right, and between them a notice area for a severe error; the key
+hints stay on the bottom line,
 .BR tui_statusline_init (3).
 .PP
 .BR tui_header_init ()
@@ -39,12 +39,33 @@ and
 .BR tui_header_set_right ()
 set the two texts (controls become spaces; NULL or "" clears).
 .PP
+The header shows only a severe error (an error or a fatal error), never a
+warning, an information, a progress text or the good result of an action
+(policies/tui-interface-model.md, "The header carries no statistics"; owner,
+2026-11-29).
+Warnings and information go to the program's own log; the program counts
+them on the Log entry of its main menu,
+.BR tui_menu_set_log_counts (3),
+and the user acknowledges the warnings by opening the Log view.
+.PP
 .BR tui_header_set_notice ()
-shows a plain notice in
-.IR style ,
-.BR TUI_STYLE_OK ", " TUI_STYLE_ERROR ", " TUI_STYLE_PROGRESS
-or the default; the style's colour becomes the colour of the notice's letters, on the
-bar's own background, and its attributes are added.
+shows a plain notice of a severe error;
+.I style
+must be
+.B TUI_STYLE_ERROR
+(the scheme's error role).
+The notice is drawn as bold red letters on the bar's own background.
+A text in any other style
+.RB ( TUI_STYLE_OK ", " TUI_STYLE_WARNING ", " TUI_STYLE_PROGRESS ,
+the default) is refused: the call returns \-1 with
+.B EINVAL
+and the notice that shows is kept.
+NULL or "" clears a plain notice, whatever
+.IR style .
+It returns 0 otherwise, also when a standing error shows and the plain
+notice is not shown; \-1 with
+.B EINVAL
+for a NULL bar.
 A plain notice is cleared by the next key or paste that reaches
 .BR tui_header_handle ()
 (it returns
@@ -53,16 +74,16 @@ a resize and every other event are
 .BR TUI_HEADER_IGNORED ).
 .PP
 .BR tui_header_set_warning ()
-shows a standing warning in the error role.
+shows a standing severe error in the error role (the name is historical).
 It stays across keys until
 .BR tui_header_clear_warning ()
-or until another warning is set.
-It replaces a plain notice that shows, and a plain notice set while a warning
+or until another one is set.
+It replaces a plain notice that shows, and a plain notice set while it
 stands is not shown.
 .BR tui_header_notice ()
 gives the text that shows ("" when none) and
 .BR tui_header_warning_active ()
-tells whether it is a warning.
+tells whether it is a standing error.
 .PP
 When the row is too narrow, the left text is cut first (with an ellipsis, then
 dropped), then the notice; the name is never cut unless it alone is wider than
@@ -77,5 +98,6 @@ columns, without trailing blanks; it returns the length, or \-1 when
 was too small (the text is then cut at a character).
 .SH SEE ALSO
 .BR libtuikit (7),
+.BR tui_menu_init (3),
 .BR tui_statusline_init (3),
 .BR tui_scheme_style (3)

@@ -4,7 +4,7 @@
 # The build, test, install and package definition of libtuikit.
 
 cmake_minimum_required(VERSION 3.20)
-project(libtuikit VERSION 2.0.1 LANGUAGES C)
+project(libtuikit VERSION 3.0.0 LANGUAGES C)
 
 # ---------------------------------------------------------------------------
 # Version
@@ -348,7 +348,7 @@ set(TUIKIT_MAN3_ALIASES
     tui_menu_set:tui_menu_init tui_menu_select:tui_menu_init
     tui_menu_selected:tui_menu_init tui_menu_count:tui_menu_init
     tui_menu_handle:tui_menu_init tui_menu_render:tui_menu_init
-    tui_menu_format:tui_menu_init
+    tui_menu_format:tui_menu_init tui_menu_set_log_counts:tui_menu_init
     tui_header_set_left:tui_header_init tui_header_set_right:tui_header_init
     tui_header_set_notice:tui_header_init tui_header_set_warning:tui_header_init
     tui_header_clear_warning:tui_header_init tui_header_notice:tui_header_init
@@ -488,6 +488,16 @@ function(tuikit_write_changelog _pkg)
 "${_pkg} (${TUIKIT_VERSION}) stable; urgency=medium
 
   * Build from git commit ${TUIKIT_GIT_COMMIT}.
+  * 3.0.0: not compatible; SOVERSION 3, package libtuikit3 (TUI-153).  The
+    header shows only a severe error (owner, 2026-11-29):
+    tui_header_set_notice() returns int and refuses (-1, EINVAL) a text in
+    any style but TUI_STYLE_ERROR; an ok, progress, warning or plain notice
+    is no longer drawn.  Warnings and information go to the program's log.
+    New: tui_menu_set_log_counts(), the unacknowledged warnings (orange)
+    and the errors and fatals (red) of the Log entry; a zero is not drawn.
+    tui_menu grew (16 to 32 bytes).  The scheme directory is
+    /usr/share/libtuikit3/schemes.  Rebuild dependants against libtuikit3
+    and move their ok, progress and warning notices out of the header.
   * new: tui_html_render() (TUI-124): a bounded HTML subset (b, i, u, s, a,
     br, p, ul, ol, li, blockquote, pre, table, entities, style colour) as
     reflowed text, plain or with SGR; no script runs, nothing is loaded.

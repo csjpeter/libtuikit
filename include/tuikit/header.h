@@ -9,23 +9,34 @@
 /**
  * @file tuikit/header.h
  * @brief The header bar: the view on the left, the program's name on the
- *        right, and between them a notice area for messages and standing
- *        warnings.
+ *        right, and between them a notice area for a severe error.
  *
  * Policy "The header carries no statistics, the bottom line carries the
- * keys" (policies/tui-interface-model.md): the header holds the view, at
- * most one count or filter, and the program's name, and keeps the space
- * between for a short notice.  Messages and warnings use the notice, in
- * the scheme's roles ok, error and progress; no other colour.
+ * keys" (policies/tui-interface-model.md; owner, 2026-11-29): the header
+ * holds the view, at most one count or filter, and the program's name, and
+ * keeps the space between for a notice.  **The notice is only ever a severe
+ * error** (error or fatal), drawn in the scheme's error role: red, bold
+ * letters on the bar.  A warning, an information, a progress text or the
+ * good result of an action is never shown in the header:
+ * tui_header_set_notice() refuses any other style (-1, errno EINVAL, the
+ * notice that shows is kept).
  *
- * Two kinds of notice:
- *   - a plain notice (tui_header_set_notice()) clears on the next key
+ * Warnings and information go to the program's own log.  The program keeps
+ * two counts for its Log view and puts them on the Log entry of its main
+ * menu (tui_menu_entry, fields @c warnings and @c errors, tuikit/menu.h):
+ * the warnings the user has not acknowledged yet, and the errors and fatal
+ * errors.  The user acknowledges the warnings by opening the Log view: the
+ * program then sets @c warnings to 0 and draws the menu again.  A severe
+ * error that needs the user now is also a standing error here.
+ *
+ * Two kinds of notice, both in the error role:
+ *   - a plain one (tui_header_set_notice()) clears on the next key
  *     that reaches tui_header_handle();
- *   - a standing warning (tui_header_set_warning(), red, the error role)
- *     stays across keys until tui_header_clear_warning() or until the
- *     program sets another warning.  It wins over a plain notice: it
- *     replaces one that shows, and a plain notice set while a warning
- *     stands is not shown.
+ *   - a standing one (tui_header_set_warning(); the name is historical:
+ *     it draws a severe error, red, the error role) stays across keys
+ *     until tui_header_clear_warning() or until the program sets another
+ *     one.  It wins over a plain notice: it replaces one that shows, and
+ *     a plain notice set while it stands is not shown.
  *
  * Clipping, when the row is too narrow: the left text is cut first
  * (with an ellipsis, then dropped), then the notice; the name is never
@@ -54,7 +65,7 @@ typedef struct tui_header {
     char      left[256];
     char      right[128];
     char      notice[256];
-    int       standing;        /* private: the notice is a warning */
+    int       standing;        /* private: the notice is a standing error */
 } tui_header;
 
 /** @brief An empty bar. */
@@ -68,29 +79,32 @@ TUI_API void tui_header_set_left(tui_header *h, const char *text);
 TUI_API void tui_header_set_right(tui_header *h, const char *text);
 
 /**
- * @brief A plain notice in @p style (TUI_STYLE_OK, TUI_STYLE_ERROR,
- *        TUI_STYLE_PROGRESS, or TUI_STYLE_DEFAULT), cleared by the next
- *        key.  NULL or "" clears a plain notice.  Ignored while a
- *        standing warning shows.
+ * @brief A plain notice of a severe error, cleared by the next key.
+ *        @p style must be TUI_STYLE_ERROR (the scheme's error role): the
+ *        header shows no warning, information, progress or ok text.  NULL
+ *        or "" clears a plain notice, whatever @p style.  Ignored (0)
+ *        while a standing error shows.
+ * @return 0, or -1 with errno EINVAL: a NULL bar, or a text in any other
+ *         style (refused; the notice that shows is kept).
  */
-TUI_API void tui_header_set_notice(tui_header *h, const char *text, tui_style style);
+TUI_API int tui_header_set_notice(tui_header *h, const char *text, tui_style style);
 
-/** @brief A standing warning (error role): shown until
- *         tui_header_clear_warning() or another warning.  NULL or ""
- *         clears it. */
+/** @brief A standing severe error (error role; the name is historical):
+ *         shown until tui_header_clear_warning() or another one.  NULL or
+ *         "" clears it. */
 TUI_API void tui_header_set_warning(tui_header *h, const char *text);
 
-/** @brief Clears the standing warning (its cause is gone). */
+/** @brief Clears the standing error (its cause is gone). */
 TUI_API void tui_header_clear_warning(tui_header *h);
 
 /** @brief The notice text that shows, "" when none. */
 TUI_API const char *tui_header_notice(const tui_header *h);
 
-/** @brief Whether the notice that shows is a standing warning. */
+/** @brief Whether the notice that shows is a standing error. */
 TUI_API int tui_header_warning_active(const tui_header *h);
 
 /** @brief A key or paste clears a plain notice (CHANGED); a standing
- *         warning and everything else are left (IGNORED). */
+ *         error and everything else are left (IGNORED). */
 TUI_API tui_header_result tui_header_handle(tui_header *h, const tui_event *ev);
 
 /** @brief Draws the bar on the first row of @p c, over its whole width. */

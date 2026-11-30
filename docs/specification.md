@@ -144,7 +144,7 @@ libtuikit is a C11 library for full-screen terminal programs. It exists so
 that the workspace's projects stop rewriting the same terminal code; what they
 rewrite today, and what they learned doing it, is in [survey.md](survey.md).
 
-**Class: Library** — `libtuikit2` (shared library) and `libtuikit-dev`
+**Class: Library** — `libtuikit3` (shared library) and `libtuikit-dev`
 (headers, static library, pkg-config and CMake files, man pages).
 
 **License: GPL-3.0-only** (`LICENSE`; every file's SPDX tag is
@@ -561,7 +561,7 @@ header, status, selection, cursor, accent, frame, input, input.focus,
 tab.active, tab.inactive, ok, error, warning, hint, progress, scrollbar.track,
 scrollbar.thumb; the key in a file is
 `tui_role_name()`.  `tui_scheme_builtin()` is the built-in style of a role
-and is what `/usr/share/libtuikit2/schemes/default.scheme` holds, key by key
+and is what `/usr/share/libtuikit3/schemes/default.scheme` holds, key by key
 (a unit test compares the two).  The widgets draw with the roles (TUI-65,
 below) and the palette macros of `screen.h` are run-time lookups of them.
 
@@ -577,7 +577,7 @@ Lines are at most 255 bytes, a file at most 65536 bytes.
 
 **Search.** `NAME.scheme` is looked up in `$XDG_CONFIG_HOME/tuikit/schemes/`
 (`$HOME/.config/tuikit/schemes/` when it is unset or not absolute), then in
-`/usr/share/libtuikit2/schemes/`.  A name is letters, digits, `_`, `-`, `.`,
+`/usr/share/libtuikit3/schemes/`.  A name is letters, digits, `_`, `-`, `.`,
 at most 63, not starting with a dot.  `scheme = NAME` in
 `~/.config/tuikit/tuikit.conf` (the same user directory), then in
 `/etc/tuikit/tuikit.conf`, selects it; with none the built-in palette is used.
@@ -640,6 +640,18 @@ it by name.  On a terminal with 8 colours the screen reduces index 208 to
 yellow and keeps bold.  `tui_scheme` grew (204 to 216 bytes), a SOVERSION
 change: **2.0.0, `libtuikit2`**, `abi/libtuikit2.abi`; consumers rebuild.
 Tests: `tests/unit/test_scheme.c` (`test_warning_role`).
+
+**Only a severe error in the header (TUI-153).** The owner's rule of
+2026-11-29: the header shows a severe error only; warnings and information go
+to the program's log, counted on the Log entry of the menu.
+`tui_header_set_notice` returns `int` and refuses every style but the error
+role; `tui_menu_set_log_counts` is new and `tui_menu` grew (16 to 32 bytes).
+A changed behaviour and a changed struct: **3.0.0, `libtuikit3`**,
+`abi/libtuikit3.abi`; consumers rebuild and move their ok, progress and
+warning notices out of the header. Tests: `tests/unit/test_header.c`
+(`test_only_error_role_is_shown`, `test_render_error_warning_info_none`),
+`tests/unit/test_menu.c` (`test_log_counts`, `test_render_log_counts`),
+`tests/unit/test_roles.c` (`test_header`, `test_menu`).
 
 **Scroll bar (TUI-110).** Every scrolling widget draws, in the last column of
 its area, a scroll bar when its content is longer than the area: a track
@@ -781,13 +793,19 @@ widget the program routes events to first.
     `tui_header_set_left`), the right text (the program's name,
     `tui_header_set_right`) and between them the notice, placed two blanks
     after the left text. Controls become spaces.
-  - *Notice*: a plain one (`tui_header_set_notice`, with a style:
-    `TUI_STYLE_OK`, `_ERROR`, `_PROGRESS`) clears on the next key or paste
-    that reaches `tui_header_handle` (a resize does not clear it). A
-    standing warning (`tui_header_set_warning`, the `error` role, bold) stays
-    across keys until `tui_header_clear_warning` or another warning; it
-    replaces a plain notice that shows and wins over one set later (that
-    one is dropped). The notice is drawn in the role's colour as the
+  - *Only a severe error* (TUI-153; owner, 2026-11-29): the notice is an
+    error or a fatal error, in the `error` role. `tui_header_set_notice`
+    takes `TUI_STYLE_ERROR` only; a text in any other style (`_OK`,
+    `_WARNING`, `_PROGRESS`, the default) is refused, `-1` with `EINVAL`,
+    and the notice that shows is kept; NULL or "" clears whatever the style.
+    Warnings and information go to the program's log and are counted on the
+    Log entry of the menu (`tui_menu_set_log_counts`).
+  - *Notice*: a plain one (`tui_header_set_notice`) clears on the next key
+    or paste that reaches `tui_header_handle` (a resize does not clear it).
+    A standing one (`tui_header_set_warning`, the name is historical: a
+    severe error, the `error` role, bold) stays across keys until
+    `tui_header_clear_warning` or another one; it replaces a plain notice
+    that shows and wins over one set later (that one is dropped). The notice is drawn in the role's colour as the
     colour of its letters, on the bar's own background (never a filled box),
     with the role's attributes, so it is told apart without colour.
   - *Clipping* (a narrow row): the left text is cut first (`…`, then
@@ -879,7 +897,17 @@ widget the program routes events to first.
     (`tui_menu_set`, cursor clamped). The hot keys are the digits 1 to 9 and 0 (the tenth entry), in
     the text colour. `count` below 0 shows none; `attention` above 0 adds
     `(M)` after `N`, in the the warning colour, bold orange (256-colour index 208); no words in the row.
-  - *Layout*: a row is `> 1  Label  N (M)`; the block is left-aligned inside,
+  - *Log counts* (TUI-153): `tui_menu_set_log_counts(m, entry, warnings,
+    errors)` gives one entry, the program's Log view, two counts after its
+    count: the warnings not yet acknowledged in the `warning` role (bold
+    orange) and the errors and fatal errors in the `error` role (bold red),
+    each in its own column (`W` right-aligned, `E` after it); a count of 0 or
+    below is not drawn, and with both at 0 the columns are gone. One entry
+    carries them, `tui_menu_set` keeps them, an entry the menu does not have
+    is not drawn; `EINVAL` for a NULL menu or an entry outside 0 to 9. The
+    program acknowledges the warnings when the user opens the Log view (it
+    sets the count to 0 and calls the function again).
+  - *Layout*: a row is `> 1  Label  N (M)  W E`; the block is left-aligned inside,
     centered, with no title; block, a gap of `MENU_GAP_ROWS` (3) blank rows and three description rows
     are centred together, so the block sits a little above the middle and the
     entries keep their rows whatever the cursor is on (TUI-115). On a short
@@ -1292,7 +1320,7 @@ Per `policies/testing-model.md`:
 
 As libptytest, per `policies/packaging-and-release-model.md`: CPack from
 `CMakeLists.txt`, version `project()` + total commit count (the tag takes no part;
-`manage.sh package` never tags or pushes; `manage.sh tag-build VERSION` tags a commit `vX.Y.Z.N` locally), `XB-Git-Commit` / `XB-Build-Date`, `libtuikit2` + `libtuikit-dev`,
+`manage.sh package` never tags or pushes; `manage.sh tag-build VERSION` tags a commit `vX.Y.Z.N` locally), `XB-Git-Commit` / `XB-Build-Date`, `libtuikit3` + `libtuikit-dev`,
 pkg-config `libtuikit`, CMake `find_package(tuikit)` → `tuikit::tuikit`,
 gzipped man pages, copyright and changelog, ldconfig trigger, lintian
 clean, `umask 022`. `./manage.sh` answers to `deps build debug test pty
@@ -1323,7 +1351,7 @@ would pass, and are left to review.) The record starts at 0.2.0: 0.1.0's
 every package built against 0.1.0 depends on `libtuikit0 (= 0.1.0)`, so
 apt never pairs it with a later library.
 
-The runtime package's `shlibs` reads `libtuikit 2 libtuikit2 (>= x.y.z)`:
+The runtime package's `shlibs` reads `libtuikit 3 libtuikit3 (>= x.y.z)`:
 within one SOVERSION the ABI only grows, so a dependant needs *at least* the
 version it was built against. CPack's default, `=`, pins every dependant to
 one version and makes apt remove them to install an upgrade (TUI-6); the

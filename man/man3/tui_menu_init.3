@@ -3,7 +3,8 @@
 .TH TUI_MENU_INIT 3 2026-11-09 "libtuikit 0.8" "libtuikit Manual"
 .SH NAME
 tui_menu_init, tui_menu_set, tui_menu_select, tui_menu_selected,
-tui_menu_count, tui_menu_handle, tui_menu_render, tui_menu_format \-
+tui_menu_count, tui_menu_set_log_counts, tui_menu_handle, tui_menu_render,
+tui_menu_format \-
 the main menu of a program with several main views
 .SH SYNOPSIS
 .nf
@@ -14,6 +15,7 @@ the main menu of a program with several main views
 .BI "void tui_menu_select(tui_menu *" m ", int " i );
 .BI "int  tui_menu_selected(const tui_menu *" m );
 .BI "int  tui_menu_count(const tui_menu *" m );
+.BI "int  tui_menu_set_log_counts(tui_menu *" m ", int " entry ", int " warnings ", int " errors );
 .BI "tui_menu_result tui_menu_handle(tui_menu *" m ", const tui_event *" ev );
 .BI "void tui_menu_render(const tui_menu *" m ", tui_canvas " c );
 .BI "int  tui_menu_format(const tui_menu *" m ", int " rows ", int " cols ", char *" out ", size_t " outsz );
@@ -36,14 +38,18 @@ The rows are left-aligned in a block that is centered, a little above the
 middle so that the block and the description below it look centred together;
 there is no title.
 A row reads
-.B "> 1  Label  N (M)"
+.B "> 1  Label  N (M)  W E"
 \(en the cursor row has the
 .B >
 mark and the role
 .BR selection ;
 the hot key is in the text colour;
 .B (M)
-is in the warning colour (bold orange, not yet a scheme role);
+is in the warning colour (the scheme's role warning, bold orange);
+.B W
+and
+.B E
+are the log counts of the Log entry (below);
 no words are written in the row.
 The description of the entry under the cursor is wrapped to two or three
 centered lines below the block (at most 60 columns, the last line cut with an
@@ -69,6 +75,41 @@ and
 .BR tui_menu_count ()
 read it back.
 .PP
+.BR tui_menu_set_log_counts ()
+gives the Log entry
+.I entry
+its two log counts, drawn after the entry's count:
+.IR warnings ,
+the warnings the user has not acknowledged yet, in the warning role (bold
+orange), and
+.IR errors ,
+the errors and fatal errors, in the error role (bold red).
+A count of 0 or below is not drawn, and both at 0 take the counts away.
+One entry of a menu carries them; a new call replaces the earlier one, and
+.BR tui_menu_set ()
+keeps them.
+An
+.I entry
+the menu does not have is not drawn.
+It fails with
+.B EINVAL
+for a NULL menu or an
+.I entry
+outside 0 to
+.BR "TUI_MENU_MAX \- 1" .
+.PP
+A warning or an information is never shown in the header
+.RB ( tui_header_init (3)
+draws a severe error only).
+The program writes it to its own log, counts it (a warning as
+unacknowledged, an error or a fatal error as an error), calls
+.BR tui_menu_set_log_counts ()
+and draws the menu again.
+The user acknowledges the warnings by opening the Log view: the program then
+sets its warning count to 0 and calls
+.BR tui_menu_set_log_counts ()
+again.
+.PP
 .BR tui_menu_handle ()
 moves the cursor on Up and Down (and k and j) and on Home and End, without
 wrapping, and returns
@@ -91,5 +132,6 @@ it returns the bytes written or \-1 when
 was too small.
 .SH SEE ALSO
 .BR libtuikit (7),
+.BR tui_header_init (3),
 .BR tui_statusline_init (3),
 .BR tui_scheme_load (3)

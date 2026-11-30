@@ -311,6 +311,21 @@ static void cap_menu(void) {
     CHECK_INT(tui_menu_selected(&m), 9, "and moves the cursor to it");
     CHECK(tui_menu_format(&m, 20, 60, out, sizeof out) > 0, "ten format");
     CHECK_HAS(out, "> 0  J", "the tenth row has the key 0");
+
+    /* the log counts of the Log entry: unacknowledged warnings, errors and fatals */
+    static const tui_menu_entry lg[] = {
+        { "Tickets", 12, 0, NULL },
+        { "Log",     -1, 0, "The program's log." },
+    };
+    CHECK_INT(tui_menu_set(&m, lg, 2, 0), 0, "a menu with a Log entry");
+    CHECK_INT(tui_menu_set_log_counts(&m, 1, 4, 2), 0, "the log counts");
+    CHECK(tui_menu_format(&m, 8, 40, out, sizeof out) > 0, "log format");
+    CHECK_HAS(out, "2  Log          4 2", "both counts after the label");
+    CHECK_INT(tui_menu_set_log_counts(&m, 1, 0, 2), 0, "the warnings acknowledged");
+    CHECK(tui_menu_format(&m, 8, 40, out, sizeof out) > 0, "log format again");
+    CHECK_HAS(out, "2  Log          2", "only the errors");
+    CHECK(strstr(out, "4") == NULL, "a zero is not drawn");
+    CHECK_INT(tui_menu_set_log_counts(&m, TUI_MENU_MAX, 1, 1), -1, "an entry out of range");
 }
 
 /* ---- header --------------------------------------------------------- */
@@ -325,10 +340,16 @@ static void cap_header(void) {
     CHECK_HAS(out, "Inbox (42)", "the view");
     CHECK_HAS(out, "email-tui", "the program name");
 
-    tui_header_set_notice(&h, "Saved", TUI_STYLE_OK);
-    CHECK_STR(tui_header_notice(&h), "Saved", "notice");
+    /* only a severe error is shown; a warning, an information, ok and progress are refused */
+    CHECK_INT(tui_header_set_notice(&h, "Saved", TUI_STYLE_OK), -1, "ok refused");
+    CHECK_INT(tui_header_set_notice(&h, "Slow", TUI_STYLE_WARNING), -1, "a warning refused");
+    CHECK_INT(tui_header_set_notice(&h, "Note", TUI_STYLE_DEFAULT), -1, "an information refused");
+    CHECK_INT(tui_header_set_notice(&h, "Busy", TUI_STYLE_PROGRESS), -1, "progress refused");
+    CHECK_STR(tui_header_notice(&h), "", "none of them shows");
+    CHECK_INT(tui_header_set_notice(&h, "Send failed", TUI_STYLE_ERROR), 0, "an error");
+    CHECK_STR(tui_header_notice(&h), "Send failed", "notice");
     tui_header_format(&h, 60, out, sizeof out);
-    CHECK_HAS(out, "Inbox (42)  Saved", "the notice follows the view");
+    CHECK_HAS(out, "Inbox (42)  Send failed", "the notice follows the view");
     tui_event ev = cap_ev("x");
     CHECK_INT(tui_header_handle(&h, &ev), TUI_HEADER_CHANGED, "a key clears a plain notice");
     CHECK_STR(tui_header_notice(&h), "", "notice gone");
@@ -336,8 +357,8 @@ static void cap_header(void) {
     tui_header_set_warning(&h, "Sync failed");
     CHECK_INT(tui_header_warning_active(&h), 1, "warning");
     CHECK_INT(tui_header_handle(&h, &ev), TUI_HEADER_IGNORED, "a key leaves a warning");
-    tui_header_set_notice(&h, "Saved", TUI_STYLE_OK);
-    CHECK_STR(tui_header_notice(&h), "Sync failed", "the warning wins");
+    tui_header_set_notice(&h, "Send failed", TUI_STYLE_ERROR);
+    CHECK_STR(tui_header_notice(&h), "Sync failed", "the standing error wins");
     tui_screen *scr = tui_screen_new(3, 60);
     tui_header_render(&h, tui_canvas_of(scr));
     char *txt = cap_screen_text(scr, NULL);

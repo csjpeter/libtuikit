@@ -1,6 +1,6 @@
 # libtuikit
 
-**Class: Library** — ships `libtuikit2` (shared library) and `libtuikit-dev`
+**Class: Library** — ships `libtuikit3` (shared library) and `libtuikit-dev`
 (headers, static library, pkg-config and CMake files, man pages).
 See `policies/packaging-and-release-model.md` in the workspace.
 
@@ -72,7 +72,7 @@ cc -o my-program my-program.c $(pkg-config --cflags --libs libtuikit)
 ```
 
 ```cmake
-find_package(tuikit 2.0 REQUIRED)
+find_package(tuikit 3.0 REQUIRED)
 target_link_libraries(my-program PRIVATE tuikit::tuikit)   # or tuikit::tuikit_static
 ```
 
@@ -88,6 +88,31 @@ Documentation: `man 7 libtuikit` (architecture, the loop, signals, the
 email-cli equivalents), `man 3 libtuikit` (function overview) and one page
 per function group. The design and the survey of the code it replaces are in
 `docs/`.
+
+## The header, the log and the Log entry
+
+The header shows **only a severe error** (an error or a fatal error), in red
+(`policies/tui-interface-model.md`, "The header carries no statistics"; owner,
+2026-11-29). `tui_header_set_notice()` takes `TUI_STYLE_ERROR` only and
+refuses any other style (`-1`, `EINVAL`), so a warning, an information, a
+progress text or an ok result is never drawn there; `tui_header_set_warning()`
+is the standing form of the same severe error.
+
+Warnings and information go to the program's **own log**. The program:
+
+1. writes the event to its log and counts it: a warning as not yet
+   acknowledged, an error or a fatal error as an error;
+2. calls `tui_menu_set_log_counts(&menu, LOG_ENTRY, warnings, errors)` with
+   the index of its Log entry and draws the menu again: the warnings show in
+   orange, the errors and fatals in red, after the entry's name and count;
+   a zero is not drawn;
+3. when the user opens the Log view, the warnings are acknowledged: the
+   program sets its warning count to 0 and calls the function again. The
+   error count is the program's to lower (when it clears the log).
+
+```c
+tui_menu_set_log_counts(&menu, 4, unacked_warnings, errors);   /* the Log entry is the fifth */
+```
 
 ## Layout
 
@@ -126,7 +151,7 @@ WORKSPACE_LIBS=system ./manage.sh test    # the same tests against the package
 ./manage.sh valgrind    # all tests under Valgrind, Release build
 ./manage.sh timing KEY-N  # the gate line "Gate 1 (PROJECT, KEY-N): ..." (build/timing.log), posted on the ticket
 ./manage.sh coverage    # line coverage of src/, fails below 100%
-./manage.sh package     # build/packages/: libtuikit2_*.deb, libtuikit-dev_*.deb
+./manage.sh package     # build/packages/: libtuikit3_*.deb, libtuikit-dev_*.deb
 ./manage.sh consumer    # build and run the example against the .deb content
 ./manage.sh check       # QA 1: unit, pty, functional, package checks, with a summary
 ./manage.sh check-deep  # QA 2: sanitizer tests, valgrind and coverage
