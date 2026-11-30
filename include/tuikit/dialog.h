@@ -64,7 +64,8 @@ typedef struct tui_dialog {
                                         HELP: key and description, in pairs */
     int              nitems;       /**< MENU: items; HELP: pairs */
     unsigned char   *checked;      /**< CHECKLIST: 1 for each ticked item (the
-                                        dialog's own copy; read it on OK) */
+                                        dialog's own copy; read it on OK); a styled
+                                        TEXT dialog keeps its view here (private) */
     tui_lineedit     edit;         /**< PROMPT: edits the caller's buffer */
     tui_listview     list;         /**< MENU */
     tui_textview     body;         /* private: the wrapped text */
@@ -152,6 +153,27 @@ TUI_API int tui_dialog_help(tui_dialog *d, const char *title,
  * every other key changes nothing.
  */
 TUI_API int tui_dialog_text(tui_dialog *d, const char *title, const char *text);
+
+/**
+ * @brief A scrollable text whose @p text (copied) carries ANSI SGR styles
+ *        (TUI-154): tui_dialog_text(), drawn by tui_sgrview.
+ *
+ * The kind is TUI_DIALOG_TEXT; the box is sized as tui_dialog_text() sizes
+ * it, the escape sequences taking no column, and the keys are the same.
+ * The text's styles are laid over @c fill (tui_sgrview_render(3)); with
+ * NO_COLOR set and not empty, its colours are dropped and its attributes
+ * kept.
+ */
+TUI_API int tui_dialog_text_styled(tui_dialog *d, const char *title, const char *text);
+
+/**
+ * @brief Replaces the text (copied) of an open text dialog, plain or styled,
+ *        keeping the scroll position: the line at the top stays, clamped to
+ *        the new text at the next render.
+ * @return 0, or -1 with errno EINVAL (not a text dialog) or ENOMEM (the old
+ *         text stays).
+ */
+TUI_API int tui_dialog_set_text(tui_dialog *d, const char *text);
 
 /** @brief 1 when item @p i of a checklist is ticked, 0 otherwise. */
 TUI_API int tui_dialog_is_checked(const tui_dialog *d, int i);

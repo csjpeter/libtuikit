@@ -101,6 +101,15 @@ Added after the first implementation (2026-10-03):
   `tui_textview` inside); Up/Down, PgUp/PgDn, Home/End, j/k scroll, Esc, q,
   Backspace, Enter and Ctrl-C close it.  For devboard's Help full text,
   Template and captured pane text.
+- `tui_dialog_text_styled()` (TUI-154): the same text dialog for a text that
+  carries ANSI SGR sequences, drawn by `tui_sgrview` with its styles laid over
+  the fill; the width is measured without the escape sequences, the keys and
+  the scroll bar are those of `tui_dialog_text()`. The view lives in the
+  dialog's `checked` pointer (a text dialog has no ticks), so `tui_dialog`
+  keeps its size. NO_COLOR (set, not empty) drops the text's colours and
+  keeps its attributes. `tui_dialog_set_text()` replaces the text of either
+  text dialog while it is open and keeps the top line (a cursor line redrawn
+  by devboard's project overview, DEV-321).
 - `tui_lineedit_replace()`, for completions.
 - `tui_tty_read_password()` turns echo off before writing the prompt, and
   restores the terminal if SIGINT/SIGTERM/SIGHUP/SIGQUIT ends the process

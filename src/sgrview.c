@@ -299,7 +299,7 @@ static tui_style overlay(tui_style base, tui_style sgr) {
 }
 
 static void draw_line(tui_canvas c, int row, const char *s, size_t n, tui_style sgr,
-                      tui_style base) {
+                      tui_style base, int mono) {
     int col = 0;
     size_t i = 0;
     while (i < n) {
@@ -311,6 +311,7 @@ static void draw_line(tui_canvas c, int row, const char *s, size_t n, tui_style 
         }
         uint32_t cp;
         k = (size_t)tui_utf8_decode(s + i, n - i, &cp);
+        if (mono) sgr.fg = sgr.bg = TUI_COLOR_DEFAULT;   /* the attributes only */
         tui_style cur = overlay(base, sgr);
         if (cp == '\t') {
             int w = 8 - col % 8;
@@ -330,7 +331,39 @@ static void draw_line(tui_canvas c, int row, const char *s, size_t n, tui_style 
     }
 }
 
+int tui__sgrview_wrap(tui_sgrview *sv, int cols) {
+    return layout(sv, cols < 1 ? 1 : cols);
+}
+
+int tui__sgr_width(const char *s) {
+    int widest = 0, col = 0;
+    size_t n = s ? strlen(s) : 0, i = 0;
+    while (i < n) {
+        size_t k = csi_len(s + i, n - i);
+        if (k) {                        /* a style takes no column */
+            i += k;
+            continue;
+        }
+        if (s[i] == '\n') {
+            col = 0;
+            i++;
+            continue;
+        }
+        uint32_t cp;
+        k = (size_t)tui_utf8_decode(s + i, n - i, &cp);
+        int eol = cp == '\r' && (i + 1 == n || s[i + 1] == '\n');   /* "\r\n" ends a line */
+        if (!eol) col += char_width(cp, col);
+        if (col > widest) widest = col;
+        i += k;
+    }
+    return widest;
+}
+
 void tui_sgrview_render(tui_sgrview *sv, tui_canvas c, tui_style st) {
+    tui__sgrview_draw(sv, c, st, 0);
+}
+
+void tui__sgrview_draw(tui_sgrview *sv, tui_canvas c, tui_style st, int mono) {
     if (!sv) return;
     tui_canvas_clear(c, st);
     int rows = tui_canvas_rows(c), cols = tui_canvas_cols(c);
@@ -354,7 +387,7 @@ void tui_sgrview_render(tui_sgrview *sv, tui_canvas c, tui_style st) {
     tui_canvas body = tui_canvas_sub(c, tui_rect_make(0, 0, rows, text_cols));
     for (int r = 0; r < rows && sv->top + r < sv->nlines; r++) {
         const tui_sgrline *l = &sv->lines[sv->top + r];
-        draw_line(body, r, sv->text + l->start, l->len, l->style, st);
+        draw_line(body, r, sv->text + l->start, l->len, l->style, st, mono);
     }
     if (text_cols < cols) tui__scrollbar(c, sv->nlines, sv->top, rows);
 }

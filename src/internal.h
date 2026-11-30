@@ -37,6 +37,16 @@ int tui__cp_is_bidi_control(uint32_t cp);
 #define TUI__HELP_TEXT_COLS 64
 struct tui_dialog;
 int tui__dialog_help_text(struct tui_dialog *d, const char *text);
+
+/* The SGR view's pieces the styled text dialog (TUI-154) uses: the wrap at
+ * @p cols (the number of lines, -1 with ENOMEM), the widest line of @p s
+ * with the escape sequences taking no column, and the drawing of
+ * tui_sgrview_render() with the text's colours dropped when @p mono (its
+ * attributes kept: NO_COLOR). */
+struct tui_sgrview;
+int tui__sgrview_wrap(struct tui_sgrview *sv, int cols);
+int tui__sgr_width(const char *s);
+
 int tui__dialog_quickmenu(struct tui_dialog *d, const char *title, const char *const *items, int n,
                           int selected);
 
@@ -46,6 +56,8 @@ int64_t tui__now_ms(void);
 #include "tuikit/canvas.h"
 #include "tuikit/event.h"
 #include "tuikit/screen.h"
+
+void tui__sgrview_draw(struct tui_sgrview *sv, tui_canvas c, tui_style st, int mono);
 
 /* The one selection of the library (policies/tui-interface-model.md,
  * "Palette" and "Lists"), drawn by the table, the dialog menus and the
