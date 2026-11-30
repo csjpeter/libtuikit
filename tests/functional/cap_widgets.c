@@ -537,6 +537,22 @@ static void cap_dialog(void) {
     ev = cap_ev("\r");
     CHECK_INT(tui_dialog_handle(&d, &ev), TUI_DIALOG_OK, "Enter closes a text dialog");
     tui_dialog_free(&d);
+
+    /* TUI-154: a text dialog whose text carries SGR styles. */
+    tui_dialog_text_styled(&d, "Colour", "\x1b[31mred\x1b[0m line\nplain line");
+    tui_dialog_render(&d, tui_canvas_of(s));
+    txt = cap_screen_text(s, NULL);
+    CHECK_HAS(txt, "red|line", "styled text drawn without its escapes (a style run apart)");
+    CHECK(strstr(txt, "[31m") == NULL, "no escape is shown as text");
+    free(txt);
+    CHECK_INT(tui_dialog_set_text(&d, "\x1b[1mnew\x1b[0m text"), 0, "styled text replaced");
+    tui_dialog_render(&d, tui_canvas_of(s));
+    txt = cap_screen_text(s, NULL);
+    CHECK_HAS(txt, "new|text", "the replaced text drawn");
+    free(txt);
+    ev = cap_ev("q");
+    CHECK_INT(tui_dialog_handle(&d, &ev), TUI_DIALOG_OK, "q closes a styled text dialog");
+    tui_dialog_free(&d);
     tui_screen_free(s);
 }
 

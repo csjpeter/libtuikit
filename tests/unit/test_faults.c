@@ -272,6 +272,38 @@ static void test_dialog_and_decoder_failures(void) {
     ASSERT_EQ_INT(errno, ENOMEM, "errno");
     fault_reset();
 
+    /* The styled text dialog (TUI-154): its view, then the view's copy. */
+    for (int skip = 3; skip < 5; skip++) {
+        fault_arm(F_MALLOC, skip, 1, ENOMEM);
+        errno = 0;
+        ASSERT_EQ_INT(tui_dialog_text_styled(&d, "t", "\x1b[1mx"), -1, "styled text: allocation failure");
+        ASSERT_EQ_INT(errno, ENOMEM, "errno");
+        fault_reset();
+    }
+    /* Replacing the text: the dialog's copy, then the view's; the old text stays. */
+    for (int styled = 0; styled < 2; styled++) {
+        if (styled)
+            tui_dialog_text_styled(&d, "t", "old");
+        else
+            tui_dialog_text(&d, "t", "old");
+        for (int skip = 0; skip < 2; skip++) {
+            fault_arm(F_MALLOC, skip, 1, ENOMEM);
+            ASSERT_EQ_INT(tui_dialog_set_text(&d, "new"), -1, "set_text: allocation failure");
+            fault_reset();
+            ASSERT_EQ_STR(d.text, "old", "the old text stays");
+        }
+        tui_dialog_free(&d);
+    }
+    /* A wrap that runs out of memory draws the box without its text. */
+    tui_screen *ds = tui_screen_new(8, 30);
+    tui_dialog_text_styled(&d, "t", "one\ntwo");
+    fault_arm(F_REALLOC, 0, 1, ENOMEM);
+    tui_dialog_render(&d, tui_canvas_of(ds));
+    fault_reset();
+    tui_dialog_render(&d, tui_canvas_of(ds));
+    tui_dialog_free(&d);
+    tui_screen_free(ds);
+
     /* The form dialog's two copies (TUI-131): the title, then the hint. */
     char fbuf[8];
     tui_field fld;

@@ -445,7 +445,7 @@ static void test_tab_common_prefix(void) {
     tui_fieldset_free(&f);
 
     /* A shared prefix that ends inside a character is cut before it. */
-    static const char *const accents[] = { "x\xC3\xA9a", "x\xC3\xA8b", NULL };
+    static const char *const accents[] = { "x\xC3\xA9" "a", "x\xC3\xA8" "b", NULL };
     g_prefix_set = accents;
     tui_field_text(&fl, "To:", buf, sizeof(buf), NULL);
     fl.complete = complete_set;

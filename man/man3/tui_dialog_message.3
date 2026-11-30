@@ -3,7 +3,8 @@
 .TH TUI_DIALOG_MESSAGE 3 2026-10-03 "libtuikit 0.1" "libtuikit Manual"
 .SH NAME
 tui_dialog_message, tui_dialog_confirm, tui_dialog_prompt, tui_dialog_password, tui_dialog_menu,
-tui_dialog_checklist, tui_dialog_is_checked, tui_dialog_help, tui_dialog_text, tui_dialog_free,
+tui_dialog_checklist, tui_dialog_is_checked, tui_dialog_help, tui_dialog_text,
+tui_dialog_text_styled, tui_dialog_set_text, tui_dialog_free,
 tui_dialog_handle, tui_dialog_render \- modal dialogs
 .SH SYNOPSIS
 .nf
@@ -25,6 +26,9 @@ tui_dialog_handle, tui_dialog_render \- modal dialogs
 .BI "int  tui_dialog_help(tui_dialog *" d ", const char *" title ,
 .BI "                     const char *const *" pairs ", int " n );
 .BI "int  tui_dialog_text(tui_dialog *" d ", const char *" title ", const char *" text );
+.BI "int  tui_dialog_text_styled(tui_dialog *" d ", const char *" title ,
+.BI "                            const char *" text );
+.BI "int  tui_dialog_set_text(tui_dialog *" d ", const char *" text );
 .BI "void tui_dialog_free(tui_dialog *" d );
 .BI "tui_dialog_state tui_dialog_handle(tui_dialog *" d ", const tui_event *" ev );
 .BI "void tui_dialog_render(tui_dialog *" d ", tui_canvas " c );
@@ -156,6 +160,31 @@ Backspace, Enter and Ctrl\-C close it with
 every other key changes nothing.
 Its kind is
 .BR TUI_DIALOG_TEXT .
+.TP
+.BR tui_dialog_text_styled ()
+The same text dialog for a \fItext\fR that carries ANSI SGR sequences
+(TUI-154): the body is drawn by
+.BR tui_sgrview_render (3),
+so a line can have a colour, bold, dim and the other attributes, laid over
+.IR fill .
+The box is sized as for
+.BR tui_dialog_text ():
+the width is measured without the escape sequences, which take no column.
+Scrolling, the scroll bar and the closing keys are the same, and so is the
+kind.
+With the environment variable
+.B NO_COLOR
+set and not empty, the colours of the text are dropped and its attributes
+kept.
+The view is kept in the dialog's
+.I checked
+pointer, which a text dialog has no other use for.
+.TP
+.BR tui_dialog_set_text ()
+Replaces the text (copied) of an open text dialog, plain or styled, without
+losing the scroll position: the line at the top stays the top line, clamped
+to the new text at the next render.
+A program redraws a cursor line this way.
 .PP
 .BR tui_dialog_render ()
 draws a box centred in
@@ -225,6 +254,13 @@ The constructors return 0, or \-1 with
 .B EINVAL
 (no buffer, items missing) or
 .BR ENOMEM .
+.BR tui_dialog_set_text ()
+returns 0, or \-1 with
+.I errno
+.B EINVAL
+(not a text dialog) or
+.B ENOMEM
+(the old text stays).
 .BR tui_dialog_handle ()
 returns the state after the event; events after the dialog closed are
 ignored.
@@ -246,4 +282,5 @@ if (TUI_EV_IS_CHAR(&ev, 'q')) {
 .SH SEE ALSO
 .BR tui_lineedit_init (3),
 .BR tui_listview_init (3),
+.BR tui_sgrview_init (3),
 .BR libtuikit (7)

@@ -420,6 +420,157 @@ static void test_text(void) {
     fx_close(&f);
 }
 
+/* TUI-154: a text dialog whose text carries SGR styles.  The box is the one
+ * tui_dialog_text() draws for the same words (the escapes take no column),
+ * every coloured cell has its colour, and the keys are the same. */
+#define STYLED_SIX "\x1b[31mred\x1b[0m\n\x1b[1mbold\x1b[22m \x1b[2mdim\x1b[22m\r\n" \
+                   "\x1b[38;2;10;20;30mc\x1b[39m\nd\ne\nf"
+
+static void test_text_styled(void) {
+    tui_dialog d;
+    ASSERT_EQ_INT(tui_dialog_text_styled(&d, "Text", STYLED_SIX), 0, "create");
+    ASSERT_EQ_INT(d.kind, TUI_DIALOG_TEXT, "the kind of tui_dialog_text");
+    Fx f;
+    ASSERT(fx_open(&f, 7, 20) == 0, "fixtures");
+    fx_draw(&f, &d);
+    const char *const top[] = {
+        "", "    ┌─ Text ───┐", "    │ red     █│", "    │ bold dim││", "    │ c       ││",
+        "    └──────────┘", "", NULL };
+    ASSERT_SCREEN_EQ(f.s, top);
+    /* The same words without the escapes: the same box. */
+    tui_dialog p;
+    tui_dialog_text(&p, "Text", "red\nbold dim\nc\nd\ne\nf");
+    Fx g;
+    ASSERT(fx_open(&g, 7, 20) == 0, "fixtures");
+    fx_draw(&g, &p);
+    ASSERT_SCREEN_EQ(g.s, top);
+    fx_close(&g);
+    tui_dialog_free(&p);
+
+    const char *const map[] = { "AAAAAAAAAAAA", NULL };
+    ASSERT_REGION_STYLE(f.s, PTY_REGION(1, 4, 1, 12), map, legend);
+    ASSERT_EQ_INT(pty_cell_fg(f.s, 2, 6), 31, "red is red");
+    ASSERT_EQ_INT(pty_cell_fg(f.s, 2, 8), 31, "to its end");
+    ASSERT_EQ_INT(pty_cell_fg(f.s, 3, 6), PTY_FG_DEFAULT, "SGR 0 ended it");
+    ASSERT_EQ_INT(pty_cell_attr(f.s, 3, 6), PTY_ATTR_BOLD, "bold");
+    ASSERT_EQ_INT(pty_cell_attr(f.s, 3, 10), 0, "the blank between");
+    ASSERT_EQ_INT(pty_cell_attr(f.s, 3, 11), PTY_ATTR_DIM, "dim");
+    ASSERT_EQ_INT(pty_cell_fg(f.s, 4, 6), PTY_COLOR_RGB(10, 20, 30), "24-bit colour");
+    ASSERT_EQ_INT(pty_cell_attr(f.s, 2, 4), PTY_ATTR_BOLD, "the frame keeps its style");
+
+    /* The keys of tui_dialog_text(). */
+    ASSERT_EQ_INT(send(&d, "x"), TUI_DIALOG_OPEN, "x does nothing");
+    ASSERT_EQ_INT(send(&d, "G"), TUI_DIALOG_OPEN, "G: the end");
+    fx_draw(&f, &d);
+    const char *const bottom[] = {
+        "", "    ┌─ Text ───┐", "    │ d       ││", "    │ e       ││", "    │ f       █│",
+        "    └──────────┘", "", NULL };
+    ASSERT_SCREEN_EQ(f.s, bottom);
+    ASSERT_EQ_INT(send(&d, "k"), TUI_DIALOG_OPEN, "k scrolls up");
+    fx_draw(&f, &d);
+    ASSERT_ROW_CONTAINS(f.s, 2, "│ c ");
+    ASSERT_EQ_INT(pty_cell_fg(f.s, 2, 6), PTY_COLOR_RGB(10, 20, 30), "the colour scrolls with its line");
+    ASSERT_EQ_INT(send(&d, "g"), TUI_DIALOG_OPEN, "g: the top");
+    fx_draw(&f, &d);
+    ASSERT_SCREEN_EQ(f.s, top);
+    tui_dialog_free(&d);
+
+    static const char *const closers[] = { "\x1b", "q", "\x7f", "\r", "\x03" };
+    static const char *const what[] = { "Esc", "q", "Backspace", "Enter", "Ctrl-C" };
+    for (int i = 0; i < 5; i++) {
+        tui_dialog_text_styled(&d, "Text", STYLED_SIX);
+        fx_draw(&f, &d);
+        ASSERT_EQ_INT(send(&d, closers[i]), TUI_DIALOG_OK, what[i]);
+        ASSERT_EQ_INT(send(&d, "j"), TUI_DIALOG_OK, "closed stays closed");
+        tui_dialog_free(&d);
+    }
+
+    /* Short: no scroll bar; a long escape does not widen the box. */
+    tui_dialog_text_styled(&d, "Text", "\x1b[38;2;200;100;50;1;4ma\x1b[0m\nb");
+    fx_draw(&f, &d);
+    const char *const shortt[] = {
+        "", "    ┌─ Text ───┐", "    │ a        │", "    │ b        │",
+        "    └──────────┘", "", "", NULL };
+    ASSERT_SCREEN_EQ(f.s, shortt);
+    ASSERT_EQ_INT(pty_cell_attr(f.s, 2, 6), PTY_ATTR_BOLD | PTY_ATTR_UNDERLINE, "attributes");
+    tui_dialog_free(&d);
+
+    /* An empty text: the frame alone. */
+    tui_dialog_text_styled(&d, "Text", NULL);
+    fx_draw(&f, &d);
+    ASSERT(pty_screen_contains(f.s, "┌─ Text"), "an empty styled text has its box");
+    tui_dialog_free(&d);
+    fx_close(&f);
+}
+
+/* NO_COLOR (set, not empty): the text keeps its attributes, not its colours. */
+static void test_text_styled_no_color(void) {
+    tui_dialog d;
+    tui_dialog_text_styled(&d, "Text", "\x1b[1;31;44mred\x1b[0m\nplain");
+    Fx f;
+    ASSERT(fx_open(&f, 7, 20) == 0, "fixtures");
+    setenv("NO_COLOR", "1", 1);
+    fx_draw(&f, &d);
+    ASSERT_EQ_INT(pty_cell_fg(f.s, 2, 6), PTY_FG_DEFAULT, "NO_COLOR: no foreground");
+    ASSERT_EQ_INT(pty_cell_bg(f.s, 2, 6), PTY_BG_DEFAULT, "NO_COLOR: no background");
+    ASSERT_EQ_INT(pty_cell_attr(f.s, 2, 6), PTY_ATTR_BOLD, "NO_COLOR: bold stays");
+    setenv("NO_COLOR", "", 1);
+    fx_draw(&f, &d);
+    ASSERT_EQ_INT(pty_cell_fg(f.s, 2, 6), 31, "an empty NO_COLOR is no NO_COLOR");
+    ASSERT_EQ_INT(pty_cell_bg(f.s, 2, 6), 44, "its background");
+    unsetenv("NO_COLOR");
+    fx_draw(&f, &d);
+    ASSERT_EQ_INT(pty_cell_fg(f.s, 2, 6), 31, "colour without NO_COLOR");
+    tui_dialog_free(&d);
+    fx_close(&f);
+}
+
+/* The text replaced while the dialog is open keeps the scroll position. */
+static void test_text_set_text(void) {
+    tui_dialog d;
+    tui_dialog_text_styled(&d, "Text", "a\nb\nc\nd\ne\nf");
+    Fx f;
+    ASSERT(fx_open(&f, 7, 20) == 0, "fixtures");
+    fx_draw(&f, &d);
+    ASSERT_EQ_INT(send(&d, "jj"), TUI_DIALOG_OPEN, "two down");
+    ASSERT_EQ_INT(tui_dialog_set_text(&d, "a\nb\n\x1b[7m>c\x1b[27m\nd\ne\nf"), 0, "replaced");
+    fx_draw(&f, &d);
+    const char *const kept[] = {
+        "", "    ┌─ Text ───┐", "    │ >c      ││", "    │ d       █│", "    │ e       ││",
+        "    └──────────┘", "", NULL };
+    ASSERT_SCREEN_EQ(f.s, kept);
+    ASSERT_EQ_INT(pty_cell_attr(f.s, 2, 6), PTY_ATTR_REVERSE, "the cursor line in reverse");
+    ASSERT_EQ_INT(pty_cell_attr(f.s, 3, 6), 0, "the next line plain");
+    ASSERT_EQ_INT(tui_dialog_set_text(&d, "u\nv"), 0, "a shorter text");
+    fx_draw(&f, &d);
+    ASSERT_ROW_CONTAINS(f.s, 2, "│ u ");
+    ASSERT_EQ_INT(tui_dialog_set_text(&d, NULL), 0, "no text");
+    fx_draw(&f, &d);
+    ASSERT(!pty_screen_contains(f.s, "│ u"), "an empty body");
+    tui_dialog_free(&d);
+
+    /* The plain text dialog keeps its position the same way. */
+    tui_dialog_text(&d, "Text", "a\nb\nc\nd\ne\nf");
+    fx_draw(&f, &d);
+    send(&d, "jj");
+    ASSERT_EQ_INT(tui_dialog_set_text(&d, "a\nb\nC\nd\ne\nf"), 0, "plain replaced");
+    fx_draw(&f, &d);
+    ASSERT_ROW_CONTAINS(f.s, 2, "│ C ");
+    tui_dialog_free(&d);
+
+    /* Only a text dialog has a text to replace. */
+    tui_dialog_message(&d, "m", "x");
+    errno = 0;
+    ASSERT_EQ_INT(tui_dialog_set_text(&d, "y"), -1, "not a text dialog");
+    ASSERT_EQ_INT(errno, EINVAL, "EINVAL");
+    tui_dialog_free(&d);
+    errno = 0;
+    ASSERT_EQ_INT(tui_dialog_set_text(NULL, "y"), -1, "NULL");
+    ASSERT_EQ_INT(errno, EINVAL, "EINVAL for NULL");
+    ASSERT_EQ_INT(tui_dialog_text_styled(NULL, "t", "x"), -1, "NULL dialog");
+    fx_close(&f);
+}
+
 static void test_small_terminal(void) {
     tui_dialog d;
     tui_dialog_message(&d, "A rather long title", "This message is far longer than the "
@@ -759,6 +910,9 @@ static const TestCase tests[] = {
     TEST_CASE(test_help),
     TEST_CASE(test_text),
     TEST_CASE(test_text_page_overlap),
+    TEST_CASE(test_text_styled),
+    TEST_CASE(test_text_styled_no_color),
+    TEST_CASE(test_text_set_text),
     TEST_CASE(test_small_terminal),
     TEST_CASE(test_layout_widths),
     TEST_CASE(test_layout_scroll_and_small),

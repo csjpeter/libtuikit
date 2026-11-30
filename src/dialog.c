@@ -4,6 +4,7 @@
 /* The modal dialogs: message, confirm, prompt, menu, checklist and help. */
 
 #include "tuikit/dialog.h"
+#include "tuikit/sgrview.h"
 #include "tuikit/text.h"
 #include "internal.h"
 
@@ -117,6 +118,54 @@ int tui_dialog_text(tui_dialog *d, const char *title, const char *text) {
     return setup(d, TUI_DIALOG_TEXT, title, text);
 }
 
+/* ── The styled text (TUI-154) ───────────────────────────────────────────
+ * A text dialog whose text carries SGR styles keeps a tui_sgrview in its
+ * @c checked pointer (a text dialog has no ticks), so tui_dialog keeps its
+ * size; a plain one has none there and draws through @c body. */
+static tui_sgrview *styled(const tui_dialog *d) {
+    return d->kind == TUI_DIALOG_TEXT ? (tui_sgrview *)(void *)d->checked : NULL;
+}
+
+int tui_dialog_text_styled(tui_dialog *d, const char *title, const char *text) {
+    if (setup(d, TUI_DIALOG_TEXT, title, text) != 0) return -1;
+    tui_sgrview *sv = malloc(sizeof *sv);
+    if (sv) {
+        tui_sgrview_init(sv);
+        if (tui_sgrview_set_text(sv, d->text) == 0) {
+            d->checked = (unsigned char *)(void *)sv;
+            return 0;
+        }
+        free(sv);
+    }
+    tui_dialog_free(d);
+    errno = ENOMEM;
+    return -1;
+}
+
+int tui_dialog_set_text(tui_dialog *d, const char *text) {
+    if (!d || d->kind != TUI_DIALOG_TEXT) {
+        errno = EINVAL;
+        return -1;
+    }
+    char *copy = dup_or_empty(text);
+    if (!copy) return -1;
+    tui_sgrview *sv = styled(d);
+    /* The line at the top stays where it was: the next render clamps it to
+     * the new text (a plain text keeps the line its byte offset is on). */
+    int top = sv ? sv->top : d->body.top;
+    if (sv ? tui_sgrview_set_text(sv, copy) : tui_textview_set_text(&d->body, copy)) {
+        free(copy);
+        return -1;
+    }
+    if (sv)
+        sv->top = top;
+    else
+        d->body.top = top;
+    free(d->text);
+    d->text = copy;
+    return 0;
+}
+
 /* A help row's key or description; a NULL one is drawn empty. */
 static const char *help_str(const tui_dialog *d, int i) {
     return d->items[i] ? d->items[i] : "";
@@ -226,6 +275,7 @@ int tui_dialog_is_checked(const tui_dialog *d, int i) {
 
 void tui_dialog_free(tui_dialog *d) {
     if (!d) return;
+    tui_sgrview_free(styled(d));
     free(d->checked);
     d->checked = NULL;
     free(d->title);
@@ -308,7 +358,10 @@ tui_dialog_state tui_dialog_handle(tui_dialog *d, const tui_event *ev) {
         if (cancel || TUI_EV_IS_CHAR(ev, 'q') || (is_key && ev->key == TUI_KEY_ENTER) ||
             (is_key && ev->key == TUI_KEY_BACKSPACE && ev->mods == 0))
             return close_with(d, TUI_DIALOG_OK);
-        tui_textview_handle(&d->body, ev);
+        if (styled(d))
+            tui_sgrview_handle(styled(d), ev);
+        else
+            tui_textview_handle(&d->body, ev);
         break;
     case TUI_DIALOG_HELP: {
         /* Back as from any view: Esc, q, Backspace (and Ctrl-C, as in
@@ -459,7 +512,8 @@ void tui_dialog_render(tui_dialog *d, tui_canvas c) {
                d->kind == TUI_DIALOG_PROMPT || d->kind == TUI_DIALOG_PASSWORD;
 
     /* Width: the widest of the text, the title, the buttons, the items. */
-    int want = text_width(d->text);
+    tui_sgrview *sv = styled(d);
+    int want = sv ? tui__sgr_width(d->text) : text_width(d->text);   /* a style takes no column */
     if (d->kind == TUI_DIALOG_HELP && want > TUI__HELP_TEXT_COLS) want = TUI__HELP_TEXT_COLS;
     int tw = tui_str_width(d->title) + 4;
     if (tw > want) want = tw;
@@ -496,7 +550,8 @@ void tui_dialog_render(tui_dialog *d, tui_canvas c) {
     if (inner_w < 1) inner_w = 1;
 
     /* Height: the frame, the text, then what the kind adds below it. */
-    int lines = d->text[0] ? tui_textview_wrap(&d->body, inner_w) : 0;
+    int lines = !d->text[0] ? 0 : sv ? tui__sgrview_wrap(sv, inner_w)
+                                     : tui_textview_wrap(&d->body, inner_w);
     if (lines < 0) lines = 0;
     /* The description of a view is one to three lines, then a blank row. */
     if (d->kind == TUI_DIALOG_HELP && lines > 3) lines = 3;
@@ -568,10 +623,15 @@ void tui_dialog_render(tui_dialog *d, tui_canvas c) {
         int shown = text_rows > lines ? lines : text_rows;
         tui_textview_render(&d->body, tui_canvas_sub(cc, tui_rect_make(0, 0, shown, inner_w)),
                             d->fill);
-    } else if (text_rows > 0 && lines > 0)
-        tui_textview_render(&d->body,
-                            tui_canvas_sub(wide, tui_rect_make(top, 0, text_rows, inner_w + 1)),
-                            d->fill);
+    } else if (text_rows > 0 && lines > 0) {
+        tui_canvas tc = tui_canvas_sub(wide, tui_rect_make(top, 0, text_rows, inner_w + 1));
+        /* NO_COLOR (no-color.org): the text's colours go, its attributes stay. */
+        const char *nc = getenv("NO_COLOR");
+        if (sv)
+            tui__sgrview_draw(sv, tc, d->fill, nc && *nc);
+        else
+            tui_textview_render(&d->body, tc, d->fill);
+    }
 
     tui_canvas last = tui_canvas_sub(cc, tui_rect_make(rows - 1, 0, 1, inner_w));
     tui_screen_set_cursor(c.screen, 0, 0, 0);
