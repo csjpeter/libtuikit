@@ -4,7 +4,7 @@
 # The build, test, install and package definition of libtuikit.
 
 cmake_minimum_required(VERSION 3.20)
-project(libtuikit VERSION 3.0.0 LANGUAGES C)
+project(libtuikit VERSION 3.1.0 LANGUAGES C)
 
 # ---------------------------------------------------------------------------
 # Version
@@ -488,6 +488,14 @@ function(tuikit_write_changelog _pkg)
 "${_pkg} (${TUIKIT_VERSION}) stable; urgency=medium
 
   * Build from git commit ${TUIKIT_GIT_COMMIT}.
+  * 3.1.0: table columns have a data type (TUI-155): TUI_COL_IDENT,
+    TUI_COL_DATE, TUI_COL_NUMBER or TUI_COL_TEXT in tui_table_col.flags.  An
+    identifier, a date or a number is never cut: its column is as wide as its
+    longest cell (width only a minimum; a fixed width, a weight or a FIT
+    maximum on such a column is ignored).  Only text columns are cut, with an
+    ellipsis, and take the free width.  When the typed columns do not fit, the
+    table scrolls sideways (h/l and the arrows in tui_table_handle()) and says
+    so on its last line.  Tables without a typed column are unchanged.
   * 3.0.0: not compatible; SOVERSION 3, package libtuikit3 (TUI-153).  The
     header shows only a severe error (owner, 2026-11-29):
     tui_header_set_notice() returns int and refuses (-1, EINVAL) a text in

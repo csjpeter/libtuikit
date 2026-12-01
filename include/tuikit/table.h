@@ -38,6 +38,26 @@ enum {
                                 maximum (0: none); see tui_table_widths() */
 };
 
+/**
+ * @brief Column data types, given in tui_table_col.flags beside the flags
+ *        above (one of them; none is TUI_COL_TEXT).
+ *
+ * A column of an identifier (a key, a name, a version), a date or time, or
+ * a number is as wide as its longest cell and never cut: @c width is only
+ * its minimum (give a date column the width of its full format), and
+ * @c weight and TUI_COL_FIT are ignored for it.  Only a text column is cut,
+ * with "…", and takes the free width.  When the columns that must not be
+ * cut do not fit, the table scrolls sideways (h and l, or the arrows, in
+ * tui_table_handle()) and says so on its last line.
+ */
+enum {
+    TUI_COL_TEXT = 0x00,      /**< free text: cut with "…", the old width rules */
+    TUI_COL_IDENT = 0x10,     /**< an identifier: a key, a name, a version */
+    TUI_COL_DATE = 0x20,      /**< a date or a time */
+    TUI_COL_NUMBER = 0x30,    /**< a number */
+    TUI_COL_TYPE_MASK = 0x70  /**< the bits of the data type in the flags */
+};
+
 /** @brief A column.  The columns are separated by one blank cell. */
 typedef struct tui_table_col {
     const char *title;   /**< header text; NULL for none */
@@ -47,7 +67,7 @@ typedef struct tui_table_col {
     tui_align   align;   /**< TUI_ALIGN_LEFT / CENTER / RIGHT */
     int         hide_below; /**< hidden when the table is narrower; 0: never */
     int         sort;    /**< header marker: 1 "▲", -1 "▼", 0 none */
-    unsigned    flags;   /**< TUI_COL_* */
+    unsigned    flags;   /**< TUI_COL_* flags, and the data type (TUI_COL_TEXT ...) */
 } tui_table_col;
 
 /** @brief Row kinds. */
@@ -182,7 +202,11 @@ TUI_API int tui_table_last_visible(const tui_table *t);
 /** @brief Applies Up, Down, PgUp, PgDn, Home, End (and j, k, g, G,
  *         Ctrl-F, Ctrl-B) as tui_listview_handle(); section rows are
  *         skipped.  With TUI_TABLE_MARKS, Space toggles the mark of the
- *         cursor row and moves down.  1 when the key was handled. */
+ *         cursor row and moves down.  While the last render scrolled the
+ *         columns sideways (columns that must not be cut did not fit),
+ *         h and Left show one column further left, l and Right one further
+ *         right; otherwise those keys are not handled.  1 when the key was
+ *         handled. */
 TUI_API int tui_table_handle(tui_table *t, const tui_event *ev);
 
 /**
@@ -234,7 +258,10 @@ TUI_API void tui_table_free(tui_table *t);
 
 /** @brief The widths the columns get on a table @p cols cells wide:
  *         @p widths[i] is 0 for a hidden column.  @p widths has
- *         tui_table.ncols entries.  @return the columns shown. */
+ *         tui_table.ncols entries.  A column of an identifier, a date or
+ *         a number always gets its whole content, so the sum may pass
+ *         @p cols: the render then scrolls sideways.  @return the columns
+ *         shown. */
 TUI_API int tui_table_widths(const tui_table *t, int cols, int *widths);
 
 /**

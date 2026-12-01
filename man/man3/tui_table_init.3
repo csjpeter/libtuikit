@@ -106,6 +106,56 @@ The FIT columns get their content first and the weighted columns share what is l
 When the line is too narrow the widest FIT columns are cut first, one cell at a time and
 never below their minimum; a weighted text column keeps only its minimum then.
 Columns are one blank cell apart, after a gutter of two cells.
+.SS Data types
+The
+.I flags
+of a column also give its data type, one of
+.B TUI_COL_TEXT
+(0, free text: the rules above),
+.B TUI_COL_IDENT
+(an identifier: a key, a name, a version),
+.B TUI_COL_DATE
+(a date or a time) and
+.BR TUI_COL_NUMBER .
+An identifier, a date and a number are never cut, however narrow the
+terminal: such a column is as wide as its longest cell (display width),
+and its
+.I width
+is only a minimum; give a date column the width of its full format, with
+the longest day or month name.
+A program that gives such a column a fixed
+.I width
+narrower than its content, a
+.IR weight ,
+or
+.B TUI_COL_FIT
+with a maximum, gets the whole content anyway: those arguments keep their
+meaning for text columns only.
+Beside typed columns the text columns give way when the line is narrow,
+the widest first, down to one cell, and are cut with
+.RB \(dq \[u2026] \(dq ;
+the width left free goes to the weighted text columns or, with none, to the
+last text column.
+A table without a typed column is laid out exactly as before.
+.PP
+When the typed columns do not fit even so, the table scrolls sideways
+instead of cutting: it shows whole columns from the first one that the
+program's
+.BR tui_table_handle ()
+moved to
+.RB ( h
+or Left one column back,
+.B l
+or Right one column on), and its last line, dim, says so:
+.RB \(dq "h/l \[u25C0] columns 2\-4 of 6 \[u25B6]" \(dq ,
+the arrows showing where columns are hidden.
+While the table does not scroll sideways these keys are not handled, and
+remain the program's.
+A single column wider than the whole line is shown from its start.
+.BR tui_table_format_row ()
+is not a screen: it gives the typed cells whole, even past
+.IR cols .
+.SS Cells
 Text is cut by display width, at a character boundary, and the cut shows as
 .RB \(dq \[u2026] \(dq .
 .PP
@@ -289,7 +339,8 @@ and
 keep to the narrower width too.  The history view and the tree draw it the same way.
 .SH RETURN VALUE
 .BR tui_table_handle ()
-returns 1 when the key was a movement key, 0 otherwise.
+returns 1 when the key was a movement key (a sideways one included while the
+table scrolls sideways), 0 otherwise.
 .BR tui_table_selected ()
 returns the row, or \-1.
 .BR tui_table_set_footer ()
