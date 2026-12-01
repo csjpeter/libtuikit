@@ -747,7 +747,19 @@ widget the program routes events to first.
     `width`..`weight`, the FIT columns served first, the weighted ones share the
     rest, a tight line cuts the widest FIT columns first, down to their minimum), left/centre/right, hidden below a terminal width, a sort
     marker (`▲`/`▼`) at the column's right edge, `TUI_COL_CUT_START` for an
-    address that keeps its tail. Text is cut by display width at a character
+    address that keeps its tail. *Data types* (TUI-155, owner 2026-11-30,
+    `policies/tui-interface-model.md`, "A column has a data type"): the flags
+    give a column `TUI_COL_IDENT` (a key, a name, a version), `TUI_COL_DATE`,
+    `TUI_COL_NUMBER` or `TUI_COL_TEXT` (0, the default). A typed column is as
+    wide as its longest cell, `width` only its minimum (a date: the width of its
+    full format), `weight` and the FIT maximum ignored, and is never cut; beside
+    it the text columns give way, the widest first, down to one cell, and the
+    free width goes to the weighted text columns or else the last text column.
+    When the typed columns still do not fit, the table shows whole columns from
+    a first one that `h`/Left and `l`/Right move (handled only while the table
+    scrolls sideways), and its last line, dim, says `h/l ◀ columns 2-4 of 6 ▶`.
+    The state is a number in `reserved[2]` (no allocation, no size change). A
+    table without a typed column is laid out as before. Text is cut by display width at a character
     boundary and the cut shows as `…`; a wide character is cut whole. A
     prefix (`tui_table_cell_prefix`: tree glyphs, an indent) is never cut.
   - *Cells* are any number of styled spans (`tui_table_cell_put`), so a

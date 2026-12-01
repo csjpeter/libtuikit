@@ -38,6 +38,33 @@ enum {
                                 maximum (0: none); see tui_table_widths() */
 };
 
+/**
+ * @brief Column data types, given in tui_table_col.flags beside the flags
+ *        above (one of them; none is TUI_COL_TEXT).
+ *
+ * A column of an identifier (a key, a name, a version), a date or time, or
+ * a number is as wide as its longest cell and never cut: @c width is only
+ * its minimum (give a date column the width of its full format), and
+ * @c weight and TUI_COL_FIT are ignored for it.  Only a text column is cut,
+ * with "…", and takes the free width.  When the columns that must not be
+ * cut do not fit, the table scrolls sideways (h and l, or the arrows, in
+ * tui_table_handle()) and says so on its last line.
+ *
+ * The flags of a column hold both the TUI_COL_* flags above and its data
+ * type.  tui_table_handle() handles h and Left (one column further left),
+ * l and Right (one further right) only while the last render scrolled the
+ * columns sideways; otherwise those keys are not handled.  In
+ * tui_table_widths() a typed column always gets its whole content, so the
+ * sum may pass the table width: the render then scrolls sideways.
+ */
+enum {
+    TUI_COL_TEXT = 0x00,      /**< free text: cut with "…", the old width rules */
+    TUI_COL_IDENT = 0x10,     /**< an identifier: a key, a name, a version */
+    TUI_COL_DATE = 0x20,      /**< a date or a time */
+    TUI_COL_NUMBER = 0x30,    /**< a number */
+    TUI_COL_TYPE_MASK = 0x70  /**< the bits of the data type in the flags */
+};
+
 /** @brief A column.  The columns are separated by one blank cell. */
 typedef struct tui_table_col {
     const char *title;   /**< header text; NULL for none */

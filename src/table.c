@@ -9,6 +9,7 @@
 
 #include <errno.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -366,6 +367,22 @@ int tui_table_last_visible(const tui_table *t) {
     return last < t->lv.count ? last : t->lv.count - 1;
 }
 
+static int hs_first(const tui_table *t);
+static int hs_over(const tui_table *t);
+static int hs_maxf(const tui_table *t);
+static void hs_set(tui_table *t, int first, int over, int maxf);
+
+/* h and Left, l and Right while the columns scroll sideways. */
+static int hscroll(tui_table *t, const tui_event *ev) {
+    if (!hs_over(t) || ev->type != TUI_EV_KEY || ev->mods != 0) return 0;
+    int dir = ev->key == TUI_KEY_LEFT || TUI_EV_IS_CHAR(ev, 'h') ? -1
+            : ev->key == TUI_KEY_RIGHT || TUI_EV_IS_CHAR(ev, 'l') ? 1 : 0;
+    if (dir == 0) return 0;
+    int first = hs_first(t) + dir;
+    if (first >= 0 && first <= hs_maxf(t)) hs_set(t, first, 1, hs_maxf(t));
+    return 1;
+}
+
 int tui_table_handle(tui_table *t, const tui_event *ev) {
     if (!t || !ev) return 0;
     tui_key k = tui__nav_key(ev);
@@ -385,7 +402,8 @@ int tui_table_handle(tui_table *t, const tui_event *ev) {
     case TUI_KEY_PGDN: target = cur + page; dir = 1;  break;
     case TUI_KEY_HOME: target = 0;          dir = 1;  break;
     case TUI_KEY_END:  target = t->lv.count - 1; dir = -1; break;
-    default:           return 0;
+    default:
+        return hscroll(t, ev);
     }
     if (t->lv.count <= 0) return 1;
     if (target < 0) target = 0;
@@ -547,10 +565,24 @@ static int column_content(const tui_table *t, int col) {
     return best;
 }
 
+/* Whether column @p c holds an identifier, a date or a number: never cut. */
+static int col_typed(const tui_table_col *c) {
+    return (c->flags & TUI_COL_TYPE_MASK) != TUI_COL_TEXT;
+}
+
+/* Whether any column of the table is typed: only such a table lets its text
+ * columns shrink below their width and scrolls sideways. */
+static int table_typed(const tui_table *t) {
+    for (int i = 0; i < t->ncols && i < 64; i++)
+        if (col_typed(&t->cols[i])) return 1;
+    return 0;
+}
+
 int tui_table_widths(const tui_table *t, int cols, int *widths) {
     if (!t || !widths) return 0;
     int shown = 0, sum = 0, weights = 0;
     int minw[64];
+    int typed = table_typed(t);
     for (int i = 0; i < t->ncols; i++) {
         const tui_table_col *c = &t->cols[i];
         int hide = c->hide_below > 0 && cols < c->hide_below;
@@ -559,7 +591,12 @@ int tui_table_widths(const tui_table *t, int cols, int *widths) {
         if (i < 64) minw[i] = base;
         if (hide) continue;
         shown++;
-        if (c->flags & TUI_COL_FIT) {
+        if (col_typed(c)) {
+            /* Never cut: the whole content, the width only a minimum. */
+            int w = column_content(t, i);
+            if (w > base) widths[i] = w;
+            if (i < 64) minw[i] = widths[i];
+        } else if (c->flags & TUI_COL_FIT) {
             /* width: the minimum, weight: the maximum (0: none) */
             int w = column_content(t, i);
             if (c->weight > 0 && w > c->weight) w = c->weight;
@@ -572,29 +609,116 @@ int tui_table_widths(const tui_table *t, int cols, int *widths) {
     int room = cols - GUTTER - (shown > 1 ? shown - 1 : 0);
     int avail = room - sum;
     /* Too tight: the widest FIT columns lose width first, one cell at a
-     * time, never below their minimum; the weighted columns keep theirs. */
-    while (avail < 0) {
-        int pick = -1;
-        for (int i = 0; i < t->ncols && i < 64; i++) {
-            if (!(t->cols[i].flags & TUI_COL_FIT) || widths[i] <= minw[i]) continue;
-            if (pick < 0 || widths[i] > widths[pick]) pick = i;
+     * time, never below their minimum; the weighted columns keep theirs.
+     * Beside typed columns every text column then gives way, the widest
+     * first, down to one cell: the typed ones are never cut. */
+    for (int pass = 0; pass < 2 && avail < 0; pass++) {
+        if (pass == 1 && !typed) break;
+        while (avail < 0) {
+            int pick = -1;
+            for (int i = 0; i < t->ncols && i < 64; i++) {
+                const tui_table_col *c = &t->cols[i];
+                if (widths[i] == 0 || col_typed(c)) continue;
+                if (pass == 0 && (!(c->flags & TUI_COL_FIT) || widths[i] <= minw[i])) continue;
+                if (pass == 1 && widths[i] <= 1) continue;
+                if (pick < 0 || widths[i] > widths[pick]) pick = i;
+            }
+            if (pick < 0) break;
+            widths[pick]--;
+            avail++;
         }
-        if (pick < 0) break;
-        widths[pick]--;
-        avail++;
     }
     if (avail > 0 && weights > 0) {
         int given = 0, last = -1;
         for (int i = 0; i < t->ncols; i++) {
-            if (!widths[i] || (t->cols[i].flags & TUI_COL_FIT) || t->cols[i].weight <= 0) continue;
-            int add = avail * t->cols[i].weight / weights;
+            const tui_table_col *c = &t->cols[i];
+            if (!widths[i] || col_typed(c) || (c->flags & TUI_COL_FIT) || c->weight <= 0) continue;
+            int add = avail * c->weight / weights;
             widths[i] += add;
             given += add;
             last = i;
         }
         widths[last] += avail - given;  /* the rounding goes to the last */
+    } else if (avail > 0 && typed) {
+        /* No weighted column beside typed ones: the last text column takes
+         * the free width. */
+        int last = -1;
+        for (int i = 0; i < t->ncols && i < 64; i++)
+            if (widths[i] && !col_typed(&t->cols[i])) last = i;
+        if (last >= 0) widths[last] += avail;
     }
     return shown;
+}
+
+/* ── Sideways scrolling ────────────────────────────────────────────── */
+
+/* The state (tui_table.reserved[2], a number, no allocation): bits 0-7 the
+ * first shown column counted among the columns not hidden, bit 8 set while
+ * the last layout did not fit, bits 9-16 the last first column there is. */
+static unsigned hs_get(const tui_table *t) {
+    return (unsigned)(uintptr_t)t->reserved[2];
+}
+
+static void hs_set(tui_table *t, int first, int over, int maxf) {
+    unsigned v = (unsigned)first | (over ? 0x100u : 0u) | ((unsigned)maxf << 9);
+    t->reserved[2] = (void *)(uintptr_t)v;
+}
+
+static int hs_first(const tui_table *t) { return (int)(hs_get(t) & 0xFF); }
+static int hs_over(const tui_table *t) { return (int)((hs_get(t) >> 8) & 1); }
+static int hs_maxf(const tui_table *t) { return (int)((hs_get(t) >> 9) & 0xFF); }
+
+/* The window of columns, @p cols cells wide.  @p cols > 0: tui_table_widths()
+ * and, when typed columns do not fit, the columns outside the window get 0
+ * (as hidden ones) and the state is kept; @p from and @p to (1-based, of
+ * @p of shown) say which are shown.  @return 1 while scrolled sideways. */
+static int layout(tui_table *t, int cols, int *widths, int *from, int *to, int *of) {
+    int n = t->ncols < 64 ? t->ncols : 64;
+    tui_table tt = *t;
+    tt.ncols = n;
+    tui_table_widths(&tt, cols, widths);
+    int idx[64], m = 0, total = GUTTER;
+    for (int i = 0; i < n; i++)
+        if (widths[i] > 0) {
+            total += widths[i] + (m > 0 ? 1 : 0);
+            idx[m++] = i;
+        }
+    if (m == 0 || !table_typed(t) || total <= cols) {
+        hs_set(t, hs_first(t), 0, 0);
+        return 0;
+    }
+    /* The last first column: the end of the line fits from it on. */
+    int maxf = m - 1, w = GUTTER + widths[idx[m - 1]];
+    while (maxf > 0 && w + 1 + widths[idx[maxf - 1]] <= cols) {
+        maxf--;
+        w += 1 + widths[idx[maxf]];
+    }
+    int first = hs_first(t) < maxf ? hs_first(t) : maxf;
+    int last = first;
+    w = GUTTER + widths[idx[first]];
+    while (last + 1 < m && w + 1 + widths[idx[last + 1]] <= cols) {
+        last++;
+        w += 1 + widths[idx[last]];
+    }
+    for (int k = 0; k < m; k++)
+        if (k < first || k > last) widths[idx[k]] = 0;
+    hs_set(t, first, 1, maxf);
+    *from = first + 1;
+    *to = last + 1;
+    *of = m;
+    return 1;
+}
+
+/* The last line of a table scrolled sideways: the keys first (they stay on a
+ * narrow line), then which columns are shown. */
+static void draw_hint(tui_canvas line, int from, int to, int of) {
+    char text[96];
+    snprintf(text, sizeof(text), "h/l %scolumns %d-%d of %d%s",
+             from > 1 ? "\xE2\x97\x80 " : "", from, to, of, to < of ? " \xE2\x96\xB6" : "");
+    tui_style st = tui_scheme_style(TUI_ROLE_TEXT);
+    st.attrs = (uint16_t)(st.attrs | TUI_ATTR_DIM);
+    tui_canvas_clear(line, st);
+    tui_canvas_put(line, 0, 0, text, st);
 }
 
 /* ── Styles ────────────────────────────────────────────────────────── */
@@ -766,13 +890,9 @@ static int bar_shown(const tui_table *t, int cols) {
     return !t->message && cols > 1 && tui__scrollbar_needed(t->lv.count, t->lv.rows_visible);
 }
 
-static void render_header(tui_table *t, tui_canvas c) {
+static void render_header(const tui_table *t, tui_canvas c, const int *widths) {
     if (header_rows(t) == 0) return;
-    int widths[64];
     int n = t->ncols < 64 ? t->ncols : 64;
-    tui_table tt = *t;
-    tt.ncols = n;
-    tui_table_widths(&tt, tui_canvas_cols(c), widths);
     tui_canvas hdr = row_canvas(c, 0);
     tui_canvas_clear(hdr, t->header);
     int x = GUTTER;
@@ -812,12 +932,8 @@ static void render_header(tui_table *t, tui_canvas c) {
 
 /* Footer row @p row in @p line: the cells under the columns' widths and
  * alignments, in the header's style, never a selection stop. */
-static void draw_footer_row(const tui_table *t, tui_canvas line, int row) {
-    int widths[64];
+static void draw_footer_row(const tui_table *t, tui_canvas line, int row, const int *widths) {
     int n = t->ncols < 64 ? t->ncols : 64;
-    tui_table tt = *t;
-    tt.ncols = n;
-    tui_table_widths(&tt, tui_canvas_cols(line), widths);
     tui_canvas_clear(line, t->header);
     int x = GUTTER;
     tui_table_cell cell;
@@ -830,47 +946,52 @@ static void draw_footer_row(const tui_table *t, tui_canvas line, int row) {
     }
 }
 
-/* The footer sits on the last lines of @p c (those that are not the header). */
-static void render_footer(const tui_table *t, tui_canvas c) {
+/* The footer sits on the last lines of @p c (those that are not the header),
+ * above the line of a table scrolled sideways (@p hint 1). */
+static void render_footer(const tui_table *t, tui_canvas c, const int *widths, int hint) {
     int nf = footer_rows(t);
     int rows = tui_canvas_rows(c);
     for (int i = 0; i < nf; i++) {
-        int y = rows - nf + i;
+        int y = rows - hint - nf + i;
         if (y < header_rows(t)) continue;
-        draw_footer_row(t, row_canvas(c, y), i);
+        draw_footer_row(t, row_canvas(c, y), i, widths);
     }
+}
+
+/* The canvas of the columns: @p c less the scroll bar's column. */
+static tui_canvas body_of(const tui_table *t, tui_canvas c) {
+    int cols = tui_canvas_cols(c);
+    if (bar_shown(t, cols))
+        c = tui_canvas_sub(c, tui_rect_make(0, 0, tui_canvas_rows(c), cols - 1));
+    return c;
 }
 
 void tui_table_render_footer(tui_table *t, tui_canvas c) {
     if (!t) return;
-    int cols = tui_canvas_cols(c);
-    if (bar_shown(t, cols))
-        c = tui_canvas_sub(c, tui_rect_make(0, 0, tui_canvas_rows(c), cols - 1));
-    render_footer(t, c);
+    c = body_of(t, c);
+    int widths[64], from = 0, to = 0, of = 0;
+    int hint = layout(t, tui_canvas_cols(c), widths, &from, &to, &of);
+    render_footer(t, c, widths, hint);
 }
 
 void tui_table_render_header(tui_table *t, tui_canvas c) {
     if (!t) return;
-    int cols = tui_canvas_cols(c);
-    if (bar_shown(t, cols))
-        c = tui_canvas_sub(c, tui_rect_make(0, 0, tui_canvas_rows(c), cols - 1));
-    render_header(t, c);
+    c = body_of(t, c);
+    int widths[64], from = 0, to = 0, of = 0;
+    layout(t, tui_canvas_cols(c), widths, &from, &to, &of);
+    render_header(t, c, widths);
 }
 
 int tui_table_render_row(tui_table *t, tui_canvas c, int index) {
     if (!t || t->message) return 0;
-    int cols = tui_canvas_cols(c);
-    if (bar_shown(t, cols))
-        c = tui_canvas_sub(c, tui_rect_make(0, 0, tui_canvas_rows(c), cols - 1));
+    c = body_of(t, c);
     if (index < t->lv.scroll_top || index >= t->lv.count ||
         index >= t->lv.scroll_top + t->lv.rows_visible)
         return 0;
     int line = header_rows(t) + (index - t->lv.scroll_top);
     if (line >= tui_canvas_rows(c)) return 0;
-    int widths[64];
-    tui_table tt = *t;
-    tt.ncols = t->ncols < 64 ? t->ncols : 64;
-    tui_table_widths(&tt, tui_canvas_cols(c), widths);
+    int widths[64], from = 0, to = 0, of = 0;
+    layout(t, tui_canvas_cols(c), widths, &from, &to, &of);
     draw_row(t, row_canvas(c, line), index, index == t->lv.selected,
              tui_scheme_style(TUI_ROLE_TEXT), widths);
     return 1;
@@ -880,27 +1001,34 @@ void tui_table_render(tui_table *t, tui_canvas c, tui_style blank) {
     if (!t) return;
     int rows = tui_canvas_rows(c);
     if (t->message) {
+        hs_set(t, hs_first(t), 0, 0);   /* no columns: nothing to scroll */
         tui_canvas_clear(c, blank);
         tui_canvas_put_aligned(row_canvas(c, 0), 0, t->message, TUI_ALIGN_LEFT, t->message_style);
         return;
     }
     int hdr = header_rows(t);
     int nf = footer_rows(t);
+    int cols = tui_canvas_cols(c);
+    int widths[64], from = 0, to = 0, of = 0;
+    /* A table scrolled sideways says so on its last line; the line is
+     * taken first when the columns do not fit beside a scroll bar, so
+     * that the bar's own column is known at the end. */
     int body_rows = rows - hdr - nf;
     tui_listview_set_viewport(&t->lv, body_rows > 0 ? body_rows : 0);
+    int hint = layout(t, tui_canvas_cols(body_of(t, c)), widths, &from, &to, &of);
+    if (hint) {
+        body_rows--;
+        tui_listview_set_viewport(&t->lv, body_rows > 0 ? body_rows : 0);
+    }
     tui_canvas_clear(c, blank);
     /* More rows than the window: the scroll bar takes the last column of
      * the rows (not of the header). */
-    int cols = tui_canvas_cols(c);
-    tui_canvas body = c;
+    tui_canvas body = body_of(t, c);
     int bar = bar_shown(t, cols);
-    if (bar) body = tui_canvas_sub(c, tui_rect_make(0, 0, rows, cols - 1));
-    render_header(t, body);
-    render_footer(t, body);
-    int widths[64];
-    tui_table tt = *t;
-    tt.ncols = t->ncols < 64 ? t->ncols : 64;
-    tui_table_widths(&tt, tui_canvas_cols(body), widths);
+    layout(t, tui_canvas_cols(body), widths, &from, &to, &of);
+    render_header(t, body, widths);
+    render_footer(t, body, widths, hint);
+    if (hint && rows - 1 >= hdr) draw_hint(row_canvas(c, rows - 1), from, to, of);
     for (int i = 0; i < t->lv.rows_visible; i++) {
         int index = t->lv.scroll_top + i;
         if (index >= t->lv.count) break;

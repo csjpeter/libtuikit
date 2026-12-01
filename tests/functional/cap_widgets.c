@@ -81,6 +81,33 @@ static void cap_table(void) {
     CHECK(w[0] >= 3 && w[0] <= 10, "a FIT column stays within its limits");
     tui_table_free(&ft);
 
+    /* Data types: an identifier and a number are never cut; when they do
+     * not fit, the table scrolls sideways with h and l and says so. */
+    static const tui_table_col typc[] = {
+        { "Name", 2, 0, TUI_ALIGN_LEFT, 0, 0, TUI_COL_IDENT },
+        { "Size", 1, 0, TUI_ALIGN_RIGHT, 0, 0, TUI_COL_NUMBER },
+        { "Note", 4, 1, TUI_ALIGN_LEFT, 0, 0, TUI_COL_TEXT },
+    };
+    tui_table tt;
+    tui_table_init(&tt, typc, 3, &m);
+    tui_table_set_count(&tt, 10);
+    tui_table_widths(&tt, 40, w);
+    CHECK_INT(w[0], 7, "an identifier column is as wide as its longest cell");
+    CHECK_INT(w[1], 2, "a number column too");
+    CHECK_INT(w[2], 40 - 2 - 2 - 9, "the text column takes the rest");
+    tui_screen *ts = tui_screen_new(6, 10);
+    tui_table_render(&tt, tui_canvas_of(ts), TUI_STYLE_DEFAULT);
+    char *traw = NULL;
+    char *ttxt = cap_screen_text(ts, &traw);
+    CHECK_HAS(ttxt, "+ name0", "the identifier whole on a narrow screen");
+    CHECK_HAS(ttxt, "h/l", "the sideways scroll is said");
+    free(ttxt);
+    free(traw);
+    tui_event hl = cap_ev("l");
+    CHECK_INT(tui_table_handle(&tt, &hl), 1, "l scrolls sideways");
+    tui_screen_free(ts);
+    tui_table_free(&tt);
+
     tui_table_select(&t, 2);
     CHECK_INT(tui_table_selected(&t), 3, "a section row is passed over");
     tui_event ev = cap_ev("\x1b[A");

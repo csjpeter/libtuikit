@@ -1303,6 +1303,279 @@ static void test_table_footer_arguments(void) {
     ASSERT_EQ_INT(tui_table_format_footer(&t, 0, 0, out, sizeof(out)), -1, "freed: none");
 }
 
+/* ── Data types: identifiers, dates and numbers are never cut ────────── */
+
+static const char *const g_typed[][4] = {
+    { "TUI-155",  "Mon 12:30",       "7",     "a note" },
+    { "DEV-1",    "Wednesday 23:59", "12345", "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\xE3\x81\xAE\xE3\x83\xA1\xE3\x83\xA2" },
+    { "V-2.10.3", "Fri 01:00",       "0",     "short" },
+};
+
+static void typed_cell(void *ctx, int i, int col, tui_table_cell *c) {
+    (void)ctx;
+    tui_table_cell_put(c, g_typed[i][col], TUI_STYLE_DEFAULT);
+}
+
+static void typed_foot(void *ctx, int row, int col, tui_table_cell *c) {
+    (void)ctx;
+    (void)row;
+    if (col == 2) tui_table_cell_put(c, "12352", TUI_STYLE_DEFAULT);
+}
+
+/* The key's width 3 and the date's weight are what a program may still
+ * give: an identifier and a date take their whole content anyway. */
+static const tui_table_col g_typed_cols[] = {
+    { "KEY",  3, 0, TUI_ALIGN_LEFT,  0, 0, TUI_COL_IDENT },
+    { "WHEN", 0, 4, TUI_ALIGN_LEFT,  0, 0, TUI_COL_DATE },
+    { "N",    2, 0, TUI_ALIGN_RIGHT, 0, 0, TUI_COL_NUMBER },
+    { "NOTE", 6, 1, TUI_ALIGN_LEFT,  0, 0, TUI_COL_TEXT },
+};
+
+static void make_typed(tui_table *t, const tui_table_col *cols) {
+    tui_table_model m = { NULL, typed_cell, NULL };
+    tui_table_init(t, cols, 4, &m);
+    tui_table_set_colors(t, 256);
+    tui_table_set_count(t, 3);
+}
+
+static void test_table_types_widths(void) {
+    tui_table t;
+    make_typed(&t, g_typed_cols);
+    int w[4];
+    /* Wide: each typed column as its longest cell (the key 8, the date
+     * with the longest day name 15, the number 5), the text the rest. */
+    ASSERT_EQ_INT(tui_table_widths(&t, 80, w), 4, "80: four columns");
+    ASSERT_EQ_INT(w[0], 8, "80: the key whole, not its width 3");
+    ASSERT_EQ_INT(w[1], 15, "80: the date whole, its weight ignored");
+    ASSERT_EQ_INT(w[2], 5, "80: the number whole");
+    ASSERT_EQ_INT(w[3], 80 - 2 - 3 - 28, "80: the text takes the free width");
+    /* Narrow: the typed columns stay, the text gives way, below its own
+     * minimum, down to one cell. */
+    tui_table_widths(&t, 41, w);
+    ASSERT_EQ_INT(w[3], 8, "41: the text at 8");
+    tui_table_widths(&t, 36, w);
+    ASSERT_EQ_INT(w[0] + w[1] + w[2], 28, "36: the typed columns unchanged");
+    ASSERT_EQ_INT(w[3], 3, "36: the text below its minimum");
+    tui_table_widths(&t, 20, w);
+    ASSERT_EQ_INT(w[0], 8, "20: the key still whole");
+    ASSERT_EQ_INT(w[1], 15, "20: the date still whole");
+    ASSERT_EQ_INT(w[2], 5, "20: the number still whole");
+    ASSERT_EQ_INT(w[3], 1, "20: the text at one cell");
+
+    /* A text column without a weight takes the free width beside typed ones. */
+    static const tui_table_col fixed[] = {
+        { "KEY",  0, 0, TUI_ALIGN_LEFT,  0, 0, TUI_COL_IDENT },
+        { "WHEN", 9, 0, TUI_ALIGN_LEFT,  0, 0, TUI_COL_DATE | TUI_COL_FIT },
+        { "N",    0, 0, TUI_ALIGN_RIGHT, 0, 0, TUI_COL_NUMBER },
+        { "NOTE", 6, 0, TUI_ALIGN_LEFT,  0, 0, TUI_COL_TEXT },
+    };
+    tui_table t2;
+    make_typed(&t2, fixed);
+    tui_table_widths(&t2, 60, w);
+    ASSERT_EQ_INT(w[1], 15, "a FIT date: whole all the same");
+    ASSERT_EQ_INT(w[3], 60 - 2 - 3 - 28, "the unweighted text column takes the rest");
+    tui_table_free(&t2);
+    /* Only typed columns: nothing takes the rest, nothing breaks. */
+    tui_table t3;
+    make_typed(&t3, fixed);
+    t3.ncols = 3;
+    tui_table_widths(&t3, 60, w);
+    ASSERT_EQ_INT(w[0] + w[1] + w[2], 28, "typed only: their content");
+    tui_table_free(&t3);
+    tui_table_free(&t);
+}
+
+static void test_table_types_render_wide_and_narrow(void) {
+    Fx f;
+    tui_table t;
+    make_typed(&t, g_typed_cols);
+    tui_table_select(&t, 1);
+    /* Wide: everything whole, the CJK text measured by display width. */
+    ASSERT_EQ_INT(fx_open(&f, 5, 60), 0, "fixture 60");
+    tui_table_render(&t, tui_canvas_of(f.scr), TUI_STYLE_DEFAULT);
+    fx_show(&f);
+    const char *const wide[] = {
+        "  KEY      WHEN                N NOTE",
+        "  TUI-155  Mon 12:30           7 a note",
+        "> DEV-1    Wednesday 23:59 12345 \xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\xE3\x81\xAE\xE3\x83\xA1\xE3\x83\xA2",
+        "  V-2.10.3 Fri 01:00           0 short",
+        "", NULL };
+    ASSERT_SCREEN_EQ(f.s, wide);
+    ASSERT_EQ_INT(pty_cell_bg(f.s, 2, 50), LEGEND_SEL_BG, "the selection fills the row");
+    ASSERT_EQ_INT(pty_cell_attr(f.s, 0, 2) & PTY_ATTR_BOLD, PTY_ATTR_BOLD, "header bold");
+    fx_close(&f);
+
+    /* Narrow (36): the identifier, the date and the number whole; only the
+     * text is cut, with the ellipsis, a wide character never halved. */
+    ASSERT_EQ_INT(fx_open(&f, 5, 36), 0, "fixture 36");
+    tui_table_render(&t, tui_canvas_of(f.scr), TUI_STYLE_DEFAULT);
+    fx_show(&f);
+    const char *const narrow[] = {
+        "  KEY      WHEN                N NO\xE2\x80\xA6",
+        "  TUI-155  Mon 12:30           7 a \xE2\x80\xA6",
+        "> DEV-1    Wednesday 23:59 12345 \xE6\x97\xA5\xE2\x80\xA6",
+        "  V-2.10.3 Fri 01:00           0 sh\xE2\x80\xA6",
+        "", NULL };
+    ASSERT_SCREEN_EQ(f.s, narrow);
+    ASSERT_EQ_INT(pty_cell_fg(f.s, 2, 2), 97, "selected text bright white");
+    fx_close(&f);
+
+    /* Plain text: the typed cells whole, the text cut as on the screen. */
+    char out[128];
+    ASSERT(tui_table_format_row(&t, 36, 1, out, sizeof(out)) > 0, "format");
+    ASSERT_EQ_STR(out, "DEV-1    Wednesday 23:59 12345 \xE6\x97\xA5\xE2\x80\xA6", "plain row");
+    ASSERT(tui_table_format_row(&t, 20, 1, out, sizeof(out)) > 0, "format narrow");
+    ASSERT_EQ_STR(out, "DEV-1    Wednesday 23:59 12345 \xE2\x80\xA6",
+                  "plain text is not a screen: the typed cells whole, never cut");
+    tui_table_free(&t);
+}
+
+static void test_table_types_scroll_sideways(void) {
+    Fx f;
+    tui_table t;
+    make_typed(&t, g_typed_cols);
+    tui_event ev;
+    /* Not scrolled: h, l and the arrows are the program's. */
+    ASSERT_EQ_INT(fx_open(&f, 6, 30), 0, "fixture 30");
+    key(&ev, TUI_KEY_LEFT);
+    ASSERT_EQ_INT(tui_table_handle(&t, &ev), 0, "before a render: Left not handled");
+
+    /* 30 cells: KEY 8, WHEN 15, N 5, NOTE 1 and the blanks need 34; the
+     * table shows whole columns from the first one and says so. */
+    tui_table_render(&t, tui_canvas_of(f.scr), TUI_STYLE_DEFAULT);
+    fx_show(&f);
+    ASSERT_EQ_INT(t.lv.rows_visible, 4, "the hint line is not a row");
+    const char *const left[] = {
+        "  KEY      WHEN",
+        "> TUI-155  Mon 12:30",
+        "  DEV-1    Wednesday 23:59",
+        "  V-2.10.3 Fri 01:00",
+        "",
+        "h/l columns 1-2 of 4 \xE2\x96\xB6",
+        NULL };
+    ASSERT_SCREEN_EQ(f.s, left);
+    ASSERT_EQ_INT(pty_cell_attr(f.s, 5, 0) & PTY_ATTR_DIM, PTY_ATTR_DIM, "the hint is dim");
+    ASSERT_EQ_INT(pty_cell_bg(f.s, 1, 25), LEGEND_SEL_BG, "the selection fills the row");
+
+    /* l: one column further; the end is reached at the second column. */
+    tui_event l;
+    memset(&l, 0, sizeof(l));
+    l.type = TUI_EV_KEY;
+    l.key = TUI_KEY_CHAR;
+    l.cp = 'l';
+    ASSERT_EQ_INT(tui_table_handle(&t, &l), 1, "l handled");
+    tui_table_render(&t, tui_canvas_of(f.scr), TUI_STYLE_DEFAULT);
+    fx_show(&f);
+    const char *const right[] = {
+        "  WHEN                N \xE2\x80\xA6",
+        "> Mon 12:30           7 \xE2\x80\xA6",
+        "  Wednesday 23:59 12345 \xE2\x80\xA6",
+        "  Fri 01:00           0 \xE2\x80\xA6",
+        "",
+        "h/l \xE2\x97\x80 columns 2-4 of 4",
+        NULL };
+    ASSERT_SCREEN_EQ(f.s, right);
+    key(&ev, TUI_KEY_RIGHT);
+    ASSERT_EQ_INT(tui_table_handle(&t, &ev), 1, "Right at the end: handled");
+    tui_table_render(&t, tui_canvas_of(f.scr), TUI_STYLE_DEFAULT);
+    fx_show(&f);
+    ASSERT_SCREEN_EQ(f.s, right);
+    /* The single-row and part renders draw the same window. */
+    tui_table_select(&t, 2);
+    ASSERT_EQ_INT(tui_table_render_row(&t, tui_canvas_of(f.scr), 2), 1, "row drawn");
+    tui_table_render_header(&t, tui_canvas_of(f.scr));
+    fx_show(&f);
+    ASSERT_EQ_STR(rowtext(f.s, 3), "> Fri 01:00           0 \xE2\x80\xA6", "the row in the window");
+    ASSERT_EQ_STR(rowtext(f.s, 0), "  WHEN                N \xE2\x80\xA6", "the header in the window");
+
+    /* h and Left go back; at the first column they are still the table's. */
+    l.cp = 'h';
+    ASSERT_EQ_INT(tui_table_handle(&t, &l), 1, "h handled");
+    key(&ev, TUI_KEY_LEFT);
+    ASSERT_EQ_INT(tui_table_handle(&t, &ev), 1, "Left at the start: handled");
+    tui_table_render(&t, tui_canvas_of(f.scr), TUI_STYLE_DEFAULT);
+    fx_show(&f);
+    ASSERT_EQ_STR(rowtext(f.s, 0), "  KEY      WHEN", "back at the first column");
+    /* Another key, or one with a modifier, is not a sideways move. */
+    l.cp = 'x';
+    ASSERT_EQ_INT(tui_table_handle(&t, &l), 0, "x not handled");
+    key(&ev, TUI_KEY_LEFT);
+    ev.mods = TUI_MOD_CTRL;
+    ASSERT_EQ_INT(tui_table_handle(&t, &ev), 0, "Ctrl-Left not handled");
+    memset(&ev, 0, sizeof(ev));
+    ev.type = TUI_EV_RESIZE;
+    ASSERT_EQ_INT(tui_table_handle(&t, &ev), 0, "not a key");
+
+    /* The footer stays above the hint line, in the same window. */
+    ASSERT_EQ_INT(tui_table_set_footer(&t, 1, typed_foot, NULL), 0, "footer");
+    l.cp = 'l';
+    tui_table_handle(&t, &l);
+    tui_table_render(&t, tui_canvas_of(f.scr), TUI_STYLE_DEFAULT);
+    fx_show(&f);
+    ASSERT_EQ_STR(rowtext(f.s, 4), "                  12352", "the footer row in the window");
+    ASSERT_EQ_STR(rowtext(f.s, 5), "h/l \xE2\x97\x80 columns 2-4 of 4", "the hint under it");
+    tui_screen_fill(f.scr, 4, 0, 30, ' ', TUI_STYLE_DEFAULT);
+    tui_table_render_footer(&t, tui_canvas_of(f.scr));
+    fx_show(&f);
+    ASSERT_EQ_STR(rowtext(f.s, 4), "                  12352", "the footer alone");
+    tui_table_set_footer(&t, 0, NULL, NULL);
+    fx_close(&f);
+
+    /* Wide again: no sideways move, the keys are the program's again. */
+    ASSERT_EQ_INT(fx_open(&f, 6, 60), 0, "fixture 60");
+    tui_table_render(&t, tui_canvas_of(f.scr), TUI_STYLE_DEFAULT);
+    fx_show(&f);
+    ASSERT_EQ_STR(rowtext(f.s, 0), "  KEY      WHEN                N NOTE", "all the columns");
+    ASSERT_EQ_STR(rowtext(f.s, 5), "", "no hint line");
+    l.cp = 'h';
+    ASSERT_EQ_INT(tui_table_handle(&t, &l), 0, "wide: h not handled");
+    fx_close(&f);
+
+    /* A message in front of the rows: nothing scrolls. */
+    ASSERT_EQ_INT(fx_open(&f, 6, 30), 0, "fixture 30 again");
+    tui_table_render(&t, tui_canvas_of(f.scr), TUI_STYLE_DEFAULT);
+    tui_table_set_message(&t, "could not be read", TUI_STYLE_DEFAULT);
+    tui_table_render(&t, tui_canvas_of(f.scr), TUI_STYLE_DEFAULT);
+    ASSERT_EQ_INT(tui_table_handle(&t, &l), 0, "a message: h not handled");
+    fx_close(&f);
+    tui_table_free(&t);
+}
+
+/* Many rows beside a narrow line: the scroll bar and the hint line together;
+ * a line too short for one whole typed column shows it from its start. */
+static void test_table_types_scroll_bar_and_tiny(void) {
+    static const tui_table_col cols[] = {
+        { "KEY",  0, 0, TUI_ALIGN_LEFT, 0, 0, TUI_COL_IDENT },
+        { "WHEN", 0, 0, TUI_ALIGN_LEFT, 0, 0, TUI_COL_DATE },
+    };
+    tui_table_model m = { NULL, typed_cell, NULL };
+    tui_table t;
+    tui_table_init(&t, cols, 2, &m);
+    tui_table_set_count(&t, 3);
+    Fx f;
+    ASSERT_EQ_INT(fx_open(&f, 4, 20), 0, "fixture");
+    tui_table_render(&t, tui_canvas_of(f.scr), TUI_STYLE_DEFAULT);
+    fx_show(&f);
+    ASSERT_EQ_INT(t.lv.rows_visible, 2, "header, two rows, the hint");
+    ASSERT_EQ_STR(rowtext(f.s, 1), "> TUI-155          \xE2\x96\x88",
+                  "the key whole, the date not cut into, the bar at the edge");
+    ASSERT_EQ_STR(rowtext(f.s, 3), "h/l columns 1-1 of 2", "the hint: the keys first, the end clipped");
+    fx_close(&f);
+    /* Narrower than the gutter and the date: the date from its start. */
+    ASSERT_EQ_INT(fx_open(&f, 4, 8), 0, "fixture 8");
+    tui_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = TUI_EV_KEY;
+    ev.key = TUI_KEY_CHAR;
+    ev.cp = 'l';
+    tui_table_handle(&t, &ev);
+    tui_table_render(&t, tui_canvas_of(f.scr), TUI_STYLE_DEFAULT);
+    fx_show(&f);
+    ASSERT_EQ_STR(rowtext(f.s, 0), "  WHEN", "the last column alone");
+    fx_close(&f);
+    tui_table_free(&t);
+}
+
 static const TestCase tests[] = {
     TEST_CASE(test_table_widths),
     TEST_CASE(test_table_fit),
@@ -1329,6 +1602,10 @@ static const TestCase tests[] = {
     TEST_CASE(test_table_footer),
     TEST_CASE(test_table_footer_with_scroll_bar),
     TEST_CASE(test_table_footer_arguments),
+    TEST_CASE(test_table_types_widths),
+    TEST_CASE(test_table_types_render_wide_and_narrow),
+    TEST_CASE(test_table_types_scroll_sideways),
+    TEST_CASE(test_table_types_scroll_bar_and_tiny),
 };
 
 int main(int argc, char **argv) {
