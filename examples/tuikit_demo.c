@@ -25,7 +25,7 @@
  * Below 80x24 it shows a notice instead of a layout it cannot draw.  When
  * standard input is not a terminal it prints the subjects as plain text.
  *
- * Build: cc tuikit_demo.c $(pkg-config --cflags --libs libtuikit)
+ * Build: cc tuikit_demo.c $(pkg-config --cflags --libs tuikit-0.3)
  */
 
 #include <tuikit/tuikit.h>

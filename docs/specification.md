@@ -144,7 +144,7 @@ libtuikit is a C11 library for full-screen terminal programs. It exists so
 that the workspace's projects stop rewriting the same terminal code; what they
 rewrite today, and what they learned doing it, is in [survey.md](survey.md).
 
-**Class: Library** — `libtuikit3` (shared library) and `libtuikit-dev`
+**Class: Library** — `libtuikit0.3` (shared library) and `libtuikit0.3-dev`
 (headers, static library, pkg-config and CMake files, man pages).
 
 **License: GPL-3.0-only** (`LICENSE`; every file's SPDX tag is
@@ -561,7 +561,7 @@ header, status, selection, cursor, accent, frame, input, input.focus,
 tab.active, tab.inactive, ok, error, warning, hint, progress, scrollbar.track,
 scrollbar.thumb; the key in a file is
 `tui_role_name()`.  `tui_scheme_builtin()` is the built-in style of a role
-and is what `/usr/share/libtuikit3/schemes/default.scheme` holds, key by key
+and is what `/usr/share/libtuikit0.3/schemes/default.scheme` holds, key by key
 (a unit test compares the two).  The widgets draw with the roles (TUI-65,
 below) and the palette macros of `screen.h` are run-time lookups of them.
 
@@ -577,7 +577,7 @@ Lines are at most 255 bytes, a file at most 65536 bytes.
 
 **Search.** `NAME.scheme` is looked up in `$XDG_CONFIG_HOME/tuikit/schemes/`
 (`$HOME/.config/tuikit/schemes/` when it is unset or not absolute), then in
-`/usr/share/libtuikit3/schemes/`.  A name is letters, digits, `_`, `-`, `.`,
+`/usr/share/libtuikit0.3/schemes/`.  A name is letters, digits, `_`, `-`, `.`,
 at most 63, not starting with a dot.  `scheme = NAME` in
 `~/.config/tuikit/tuikit.conf` (the same user directory), then in
 `/etc/tuikit/tuikit.conf`, selects it; with none the built-in palette is used.
@@ -1332,8 +1332,8 @@ Per `policies/testing-model.md`:
 
 As libptytest, per `policies/packaging-and-release-model.md`: CPack from
 `CMakeLists.txt`, version `project()` + total commit count (the tag takes no part;
-`manage.sh package` never tags or pushes; `manage.sh tag-build VERSION` tags a commit `vX.Y.Z.N` locally), `XB-Git-Commit` / `XB-Build-Date`, `libtuikit3` + `libtuikit-dev`,
-pkg-config `libtuikit`, CMake `find_package(tuikit)` → `tuikit::tuikit`,
+`manage.sh package` never tags or pushes; `manage.sh tag-build VERSION` tags a commit `vX.Y.Z.N` locally), `XB-Git-Commit` / `XB-Build-Date`, `libtuikit0.3` + `libtuikit0.3-dev`,
+pkg-config `tuikit-0.3`, CMake `find_package(tuikit 0.3)` → `tuikit::tuikit`,
 gzipped man pages, copyright and changelog, ldconfig trigger, lintian
 clean, `umask 022`. `./manage.sh` answers to `deps build debug test pty
 functional coverage valgrind check package clean`, plus `consumer`.
@@ -1351,6 +1351,17 @@ test `check-headers` fails on a file without it, with a copyright line of
 another holder, with an invalid or future date, or with an e-mail address in
 the header; the man pages carry the SPDX tag and the copyright line only.
 
+**The series (TUI-159).** 3.1.0 was renumbered to 0.3.1 (no epoch; the old
+major became the second number). While the major is 0 the series is
+`0.MINOR`: SONAME `libtuikit.so.0.3`, packages `libtuikit0.3` and
+`libtuikit0.3-dev`, and every file of the `-dev` package has a series path:
+`include/tuikit0.3/tuikit/*.h`, `lib/<arch>/tuikit0.3/libtuikit.{so,a}`,
+`pkgconfig/tuikit-0.3.pc`, `cmake/tuikit-0.3/` (version 0.3.1, same minor),
+man pages with the extension suffix `tuikit03`; the schemes are in
+`/usr/share/libtuikit0.3/schemes`. Tags are `v0.3.1.N`; the `v3.1.0.N` tags
+stay as history. `libtuikit3` and `libtuikit-dev` are no longer built.
+SOVERSION below means the series.
+
 Within one SOVERSION the ABI only grows. `abi/libtuikit<N>.abi` records,
 for the SOVERSION in force, the size and alignment of every public struct a
 program allocates itself and every exported function; the unit test
@@ -1363,7 +1374,7 @@ would pass, and are left to review.) The record starts at 0.2.0: 0.1.0's
 every package built against 0.1.0 depends on `libtuikit0 (= 0.1.0)`, so
 apt never pairs it with a later library.
 
-The runtime package's `shlibs` reads `libtuikit 3 libtuikit3 (>= x.y.z)`:
+The runtime package's `shlibs` reads `libtuikit 0.3 libtuikit0.3 (>= x.y.z)`:
 within one SOVERSION the ABI only grows, so a dependant needs *at least* the
 version it was built against. CPack's default, `=`, pins every dependant to
 one version and makes apt remove them to install an upgrade (TUI-6); the
