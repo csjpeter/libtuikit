@@ -1,6 +1,6 @@
 # libtuikit
 
-**Class: Library** — ships `libtuikit3` (shared library) and `libtuikit-dev`
+**Class: Library** — ships `libtuikit0.3` (shared library) and `libtuikit0.3-dev`
 (headers, static library, pkg-config and CMake files, man pages).
 See `policies/packaging-and-release-model.md` in the workspace.
 
@@ -68,13 +68,20 @@ tui_term_close(t);
 Linking:
 
 ```sh
-cc -o my-program my-program.c $(pkg-config --cflags --libs libtuikit)
+cc -o my-program my-program.c $(pkg-config --cflags --libs tuikit-0.3)
 ```
 
 ```cmake
-find_package(tuikit 3.0 REQUIRED)
+find_package(tuikit 0.3 REQUIRED)
 target_link_libraries(my-program PRIVATE tuikit::tuikit)   # or tuikit::tuikit_static
 ```
+
+The numbering is experimental (0.3.1.N): while the major is 0 the series
+`0.MINOR` names the SONAME (`libtuikit.so.0.3`), the packages and every path
+of the `-dev` package (headers in `/usr/include/tuikit0.3/`, `libtuikit.so`
+in the `tuikit0.3` library directory, pkg-config `tuikit-0.3`, CMake package
+version 0.3, man pages `*.3tuikit03`). Sources keep `#include <tuikit/...>`.
+A program depends on `libtuikit0.3 (>= 0.3.1)`. The 3.x tags are history.
 
 or vendored, with `add_subdirectory(path/to/libtuikit)` (builds only the
 library). The complete example is `examples/tuikit_demo.c`, a two-pane
@@ -151,7 +158,7 @@ WORKSPACE_LIBS=system ./manage.sh test    # the same tests against the package
 ./manage.sh valgrind    # all tests under Valgrind, Release build
 ./manage.sh timing KEY-N  # the gate line "Gate 1 (PROJECT, KEY-N): ..." (build/timing.log), posted on the ticket
 ./manage.sh coverage    # line coverage of src/, fails below 100%
-./manage.sh package     # build/packages/: libtuikit3_*.deb, libtuikit-dev_*.deb
+./manage.sh package     # build/packages/: libtuikit0.3_*.deb, libtuikit0.3-dev_*.deb
 ./manage.sh consumer    # build and run the example against the .deb content
 ./manage.sh check       # QA 1: unit, pty, functional, package checks, with a summary
 ./manage.sh check-deep  # QA 2: sanitizer tests, valgrind and coverage

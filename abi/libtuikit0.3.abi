@@ -1,4 +1,4 @@
-# The ABI of libtuikit.so.3, checked by tests/unit/check_abi.sh (TUI-15).
+# The ABI of libtuikit.so.0.3, checked by tests/unit/check_abi.sh (TUI-15).
 #
 # Within one SOVERSION a program built against any release runs on every
 # later one, so no struct below changes its size or alignment and no
@@ -6,7 +6,9 @@
 # (and a new record, abi/libtuikit<N>.abi).  New structs and functions are
 # added here as they are added to the headers.
 #
-# This record starts SOVERSION 3 (3.0.0, TUI-153): tui_menu grew by the log
+# SOVERSION 0.3 (0.3.1, TUI-159) is the record of the former SOVERSION 3,
+# renumbered with an unchanged interface.
+# It started as SOVERSION 3 (3.0.0, TUI-153): tui_menu grew by the log
 # counts of the Log entry, and tui_header_set_notice() returns int and draws
 # a severe error only.  libtuikit.so.2 is recorded in abi/libtuikit2.abi no more.
 #

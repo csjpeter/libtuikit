@@ -4,7 +4,7 @@
 # The build, test, install and package definition of libtuikit.
 
 cmake_minimum_required(VERSION 3.20)
-project(libtuikit VERSION 3.1.0 LANGUAGES C)
+project(libtuikit VERSION 0.3.1 LANGUAGES C)
 
 # ---------------------------------------------------------------------------
 # Version
@@ -63,6 +63,20 @@ if(NOT CMAKE_BUILD_TYPE AND TUIKIT_TOP_LEVEL)
 endif()
 
 include(GNUInstallDirs)
+
+# The series: while the major is 0 the second number carries a break, so the
+# series is major.minor, else the major (policies/packaging-and-release-model.md).
+# It is the SONAME and names the packages and every path of the -dev package,
+# so that two series install side by side.
+if(PROJECT_VERSION_MAJOR EQUAL 0)
+    set(TUIKIT_SERIES "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
+else()
+    set(TUIKIT_SERIES "${PROJECT_VERSION_MAJOR}")
+endif()
+string(REPLACE "." "" TUIKIT_MAN_SUFFIX "tuikit${TUIKIT_SERIES}")
+set(TUIKIT_INSTALL_INCLUDEDIR "${CMAKE_INSTALL_INCLUDEDIR}/tuikit${TUIKIT_SERIES}")
+set(TUIKIT_INSTALL_DEVLIBDIR  "${CMAKE_INSTALL_LIBDIR}/tuikit${TUIKIT_SERIES}")
+set(TUIKIT_SCHEME_DIR "/usr/share/libtuikit${TUIKIT_SERIES}/schemes")
 
 set(TUIKIT_WARNINGS -Wall -Wextra -Wshadow -Wstrict-prototypes -Wformat=2
                     -Wconversion -Wno-sign-conversion -Werror)
@@ -139,10 +153,11 @@ file(GLOB TUIKIT_PUBLIC_HEADERS CONFIGURE_DEPENDS
 function(tuikit_configure_target _tgt)
     target_include_directories(${_tgt}
         PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+                $<INSTALL_INTERFACE:${TUIKIT_INSTALL_INCLUDEDIR}>
         PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_compile_definitions(${_tgt} PRIVATE
-        TUIKIT_VERSION_STRING="${TUIKIT_VERSION}")
+        TUIKIT_VERSION_STRING="${TUIKIT_VERSION}"
+        TUIKIT_SCHEME_DIR="${TUIKIT_SCHEME_DIR}")
     target_compile_options(${_tgt} PRIVATE ${TUIKIT_WARNINGS} ${TUIKIT_HARDENING})
 endfunction()
 
@@ -151,7 +166,7 @@ tuikit_configure_target(tuikit)
 set_target_properties(tuikit PROPERTIES
     OUTPUT_NAME tuikit
     VERSION     ${PROJECT_VERSION}
-    SOVERSION   ${PROJECT_VERSION_MAJOR}
+    SOVERSION   ${TUIKIT_SERIES}
     C_VISIBILITY_PRESET hidden)
 target_link_options(tuikit PRIVATE ${TUIKIT_HARDENING_LINK} "LINKER:--as-needed")
 
@@ -416,6 +431,9 @@ set(TUIKIT_MAN3_ALIASES
 set(TUIKIT_MAN3_ALIASES ${TUIKIT_MAN3_ALIASES} CACHE INTERNAL "")
 
 set(TUIKIT_MAN_OUT "${CMAKE_BINARY_DIR}/man")
+# The installed pages: the same, with the series in the extension (3tuikit03),
+# so that they do not collide with those of another series.
+set(TUIKIT_MAN_STAGE "${CMAKE_BINARY_DIR}/man-install")
 set(TUIKIT_MAN_GZ "")
 foreach(_src IN LISTS TUIKIT_MAN3_SRC TUIKIT_MAN7_SRC)
     get_filename_component(_name "${_src}" NAME)
@@ -430,6 +448,17 @@ foreach(_src IN LISTS TUIKIT_MAN3_SRC TUIKIT_MAN7_SRC)
         DEPENDS "${_src}"
         COMMENT "Compressing man page ${_name}")
     list(APPEND TUIKIT_MAN_GZ "${_dst}.gz")
+
+    set(_inst "${TUIKIT_MAN_STAGE}/man${_sec}/${_name}${TUIKIT_MAN_SUFFIX}.gz")
+    add_custom_command(
+        OUTPUT  "${_inst}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${TUIKIT_MAN_STAGE}/man${_sec}"
+        COMMAND "${CMAKE_COMMAND}" "-DSRC=${_src}"
+                "-DDST=${TUIKIT_MAN_STAGE}/man${_sec}/${_name}${TUIKIT_MAN_SUFFIX}"
+                "-DSUFFIX=${TUIKIT_MAN_SUFFIX}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/man-stage.cmake"
+        DEPENDS "${_src}" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/man-stage.cmake")
+    list(APPEND TUIKIT_MAN_GZ "${_inst}")
 endforeach()
 
 set(TUIKIT_MAN_LINKS "")
@@ -446,6 +475,14 @@ foreach(_alias IN LISTS TUIKIT_MAN3_ALIASES)
                 "${_to}.3.gz" "${TUIKIT_MAN_OUT}/man3/${_from}.3.gz"
         DEPENDS "${TUIKIT_MAN_OUT}/man3/${_to}.3.gz")
     list(APPEND TUIKIT_MAN_LINKS "${TUIKIT_MAN_OUT}/man3/${_from}.3.gz")
+
+    set(_inst "${TUIKIT_MAN_STAGE}/man3/${_from}.3${TUIKIT_MAN_SUFFIX}.gz")
+    add_custom_command(
+        OUTPUT  "${_inst}"
+        COMMAND "${CMAKE_COMMAND}" -E create_symlink
+                "${_to}.3${TUIKIT_MAN_SUFFIX}.gz" "${_inst}"
+        DEPENDS "${TUIKIT_MAN_STAGE}/man3/${_to}.3${TUIKIT_MAN_SUFFIX}.gz")
+    list(APPEND TUIKIT_MAN_LINKS "${_inst}")
 endforeach()
 add_custom_target(tuikit_man ALL DEPENDS ${TUIKIT_MAN_GZ} ${TUIKIT_MAN_LINKS})
 
@@ -454,8 +491,8 @@ add_custom_target(tuikit_man ALL DEPENDS ${TUIKIT_MAN_GZ} ${TUIKIT_MAN_LINKS})
 # every binary package.
 # ---------------------------------------------------------------------------
 set(TUIKIT_MAINTAINER "Péter Császár <csjpeter@gmail.com>")
-set(TUIKIT_PKG_RUNTIME "libtuikit${PROJECT_VERSION_MAJOR}")
-set(TUIKIT_PKG_DEV     "libtuikit-dev")
+set(TUIKIT_PKG_RUNTIME "libtuikit${TUIKIT_SERIES}")
+set(TUIKIT_PKG_DEV     "libtuikit${TUIKIT_SERIES}-dev")
 
 file(WRITE "${CMAKE_BINARY_DIR}/debian-doc/copyright"
 "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
@@ -488,6 +525,13 @@ function(tuikit_write_changelog _pkg)
 "${_pkg} (${TUIKIT_VERSION}) stable; urgency=medium
 
   * Build from git commit ${TUIKIT_GIT_COMMIT}.
+  * 0.3.1: renumbered from 3.1.0 to the experimental numbering (TUI-159), no
+    epoch.  SONAME libtuikit.so.0.3, packages libtuikit0.3 and
+    libtuikit0.3-dev; headers in /usr/include/tuikit0.3/, libtuikit.so and .a
+    in the tuikit0.3 library directory, pkg-config tuikit-0.3, CMake
+    find_package(tuikit 0.3), man pages with the extension suffix tuikit03,
+    schemes in /usr/share/libtuikit0.3/schemes.  The interface is that of
+    3.1.0.  The older entries below keep their numbers.
   * 3.1.0: table columns have a data type (TUI-155): TUI_COL_IDENT,
     TUI_COL_DATE, TUI_COL_NUMBER or TUI_COL_TEXT in tui_table_col.flags.  An
     identifier, a date or a number is never cut: its column is as wide as its
@@ -574,9 +618,10 @@ tuikit_write_changelog("${TUIKIT_PKG_DEV}")
 # ---------------------------------------------------------------------------
 # Install rules: the list of what the software consists of.
 #
-#   runtime  libtuikit.so.N                     -> libtuikitN
+#   runtime  libtuikit.so.S                     -> libtuikitS
 #   dev      headers, libtuikit.so, .a, pkg-config, CMake package,
-#            man pages (3 and 7)                -> libtuikit-dev
+#            man pages (3 and 7)                -> libtuikitS-dev
+# S is the series; every file of the dev package carries it in its path.
 # ---------------------------------------------------------------------------
 include(CMakePackageConfigHelpers)
 
@@ -584,42 +629,50 @@ install(TARGETS tuikit tuikit_static
         EXPORT tuikitTargets
         LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
                 COMPONENT runtime
-                NAMELINK_COMPONENT dev
-        ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+                NAMELINK_SKIP
+        ARCHIVE DESTINATION "${TUIKIT_INSTALL_DEVLIBDIR}"
                 COMPONENT dev)
+# The linker name, in the series directory: -L of that directory finds it, and
+# the program records the SONAME.
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/devlink")
+file(CREATE_LINK "../libtuikit.so.${TUIKIT_SERIES}"
+     "${CMAKE_BINARY_DIR}/devlink/libtuikit.so" SYMBOLIC)
+install(FILES "${CMAKE_BINARY_DIR}/devlink/libtuikit.so"
+        DESTINATION "${TUIKIT_INSTALL_DEVLIBDIR}"
+        COMPONENT dev)
 install(FILES ${TUIKIT_PUBLIC_HEADERS}
-        DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/tuikit"
+        DESTINATION "${TUIKIT_INSTALL_INCLUDEDIR}/tuikit"
         COMPONENT dev)
 
 install(EXPORT tuikitTargets
         NAMESPACE tuikit::
-        DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/tuikit"
+        DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/tuikit-${TUIKIT_SERIES}"
         COMPONENT dev)
 
 configure_package_config_file(
     "${CMAKE_SOURCE_DIR}/cmake/tuikitConfig.cmake.in"
     "${CMAKE_BINARY_DIR}/tuikitConfig.cmake"
-    INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/tuikit")
+    INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/tuikit-${TUIKIT_SERIES}")
 write_basic_package_version_file(
     "${CMAKE_BINARY_DIR}/tuikitConfigVersion.cmake"
     VERSION ${PROJECT_VERSION}
-    COMPATIBILITY SameMajorVersion)
+    COMPATIBILITY SameMinorVersion)
 install(FILES "${CMAKE_BINARY_DIR}/tuikitConfig.cmake"
               "${CMAKE_BINARY_DIR}/tuikitConfigVersion.cmake"
-        DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/tuikit"
+        DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/tuikit-${TUIKIT_SERIES}"
         COMPONENT dev)
 
 configure_file("${CMAKE_SOURCE_DIR}/cmake/libtuikit.pc.in"
-               "${CMAKE_BINARY_DIR}/libtuikit.pc" @ONLY)
-install(FILES "${CMAKE_BINARY_DIR}/libtuikit.pc"
+               "${CMAKE_BINARY_DIR}/tuikit-${TUIKIT_SERIES}.pc" @ONLY)
+install(FILES "${CMAKE_BINARY_DIR}/tuikit-${TUIKIT_SERIES}.pc"
         DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig"
         COMPONENT dev)
 
 install(FILES "${CMAKE_SOURCE_DIR}/data/schemes/default.scheme"
-        DESTINATION "${CMAKE_INSTALL_DATADIR}/libtuikit${PROJECT_VERSION_MAJOR}/schemes"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/libtuikit${TUIKIT_SERIES}/schemes"
         COMPONENT runtime)
 
-install(DIRECTORY "${TUIKIT_MAN_OUT}/man3" "${TUIKIT_MAN_OUT}/man7"
+install(DIRECTORY "${TUIKIT_MAN_STAGE}/man3" "${TUIKIT_MAN_STAGE}/man7"
         DESTINATION "${CMAKE_INSTALL_MANDIR}"
         COMPONENT dev)
 

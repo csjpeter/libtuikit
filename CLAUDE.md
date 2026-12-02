@@ -78,7 +78,11 @@ descriptors; everything else is pure and renders into a `tui_buf`.
   `Created:` date, one purpose line. `check-headers` fails without it; the
   licence declarations (`GPL-3.0-only` everywhere, package
   fields included) are held together by `check-license`.
-- The ABI is versioned by `SOVERSION` (= major version). Within one, no
-  public struct changes size and no function disappears: `abi/libtuikit<N>.abi`
+- Version 0.3.1.N, experimental numbering (TUI-159): while the major is 0 the
+  series `0.MINOR` is the SONAME (`libtuikit.so.0.3`), the package names
+  (`libtuikit0.3`, `libtuikit0.3-dev`) and every path of the `-dev` package;
+  a break takes the second number.
+- The ABI is versioned by `SOVERSION` (= the series). Within one, no
+  public struct changes size and no function disappears: `abi/libtuikit<SERIES>.abi`
   records them and `check-abi` enforces it; a new struct or function is
   recorded when it is added (the test prints the line).

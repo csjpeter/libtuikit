@@ -42,7 +42,7 @@ mkdir -p "$FIX/src"
 
 # A package left over from an earlier version.
 mkdir -p "$FIX/src/build/packages"
-: > "$FIX/src/build/packages/libtuikit3_0.0.1_amd64.deb"
+: > "$FIX/src/build/packages/libtuikit0.3_0.0.1_amd64.deb"
 
 echo "--- a successful run"
 rc=0
@@ -54,7 +54,7 @@ mapfile -t files < <(cd "$FIX/src/build/packages" && find . -mindepth 1 -printf 
 echo "  build/packages: ${files[*]:-(empty)}"
 if [ "${#files[@]}" -eq 2 ]; then pass "two entries"
 else fail "expected two entries, found ${#files[@]}"; fi
-if [ ! -e "$FIX/src/build/packages/libtuikit3_0.0.1_amd64.deb" ]; then pass "the stale package is gone"
+if [ ! -e "$FIX/src/build/packages/libtuikit0.3_0.0.1_amd64.deb" ]; then pass "the stale package is gone"
 else fail "the stale package is still there"; fi
 
 names="" dates=""
@@ -74,21 +74,21 @@ for f in "${files[@]}"; do
     dates="$dates
 $date"
 done
-if [ "$(echo $names | tr ' ' '\n' | LC_ALL=C sort | tr '\n' ' ')" = "libtuikit-dev libtuikit3 " ]; then
-    pass "libtuikit3 and libtuikit-dev"
+if [ "$(echo $names | tr ' ' '\n' | LC_ALL=C sort | tr '\n' ' ')" = "libtuikit0.3 libtuikit0.3-dev " ]; then
+    pass "libtuikit0.3 and libtuikit0.3-dev"
 else
     fail "packages: '$names'"
 fi
-# TUI-112: libtuikit-dev must depend on exactly the runtime package built in
+# TUI-112: libtuikit0.3-dev must depend on exactly the runtime package built in
 # the same run (same name, same version), so no suite can lack it.
-rt_deb="$(find "$FIX/src/build/packages" -name 'libtuikit3_*.deb' | head -n 1)"
-dev_deb="$(find "$FIX/src/build/packages" -name 'libtuikit-dev_*.deb' | head -n 1)"
+rt_deb="$(find "$FIX/src/build/packages" -name 'libtuikit0.3_*.deb' | head -n 1)"
+dev_deb="$(find "$FIX/src/build/packages" -name 'libtuikit0.3-dev_*.deb' | head -n 1)"
 if [ -n "$rt_deb" ] && [ -n "$dev_deb" ]; then
-    want="libtuikit3 (= $(dpkg-deb -f "$rt_deb" Version))"
+    want="libtuikit0.3 (= $(dpkg-deb -f "$rt_deb" Version))"
     if dpkg-deb -f "$dev_deb" Depends | tr ',' '\n' | sed 's/^ *//' | grep -qxF "$want"; then
-        pass "libtuikit-dev depends on '$want', built in the same run"
+        pass "libtuikit0.3-dev depends on '$want', built in the same run"
     else
-        fail "libtuikit-dev Depends '$(dpkg-deb -f "$dev_deb" Depends)' lacks '$want'"
+        fail "libtuikit0.3-dev Depends '$(dpkg-deb -f "$dev_deb" Depends)' lacks '$want'"
     fi
     if [ "$(dpkg-deb -f "$dev_deb" Version)" = "$(dpkg-deb -f "$rt_deb" Version)" ]; then
         pass "both packages carry one version"
@@ -96,6 +96,64 @@ if [ -n "$rt_deb" ] && [ -n "$dev_deb" ]; then
 else
     fail "runtime or dev package missing for the dependency check"
 fi
+if [ -n "$dev_deb" ]; then
+    if dpkg-deb --fsys-tarfile "$dev_deb" | tar -xO ./usr/share/man/man3/tui_buf_init.3tuikit03.gz |
+        zcat | grep -q '^\.TH [^ ]* 3tuikit03 '; then pass "the .TH section carries the suffix"
+    else fail "the .TH section of tui_buf_init lacks the suffix"; fi
+fi
+# TUI-159: the experimental numbering.  SONAME major.minor, every file of the
+# -dev package in a path of the series, so that it installs beside the
+# libtuikit-dev of the 3.x series, and a shlibs minimum.
+if [ -n "$rt_deb" ] && [ -n "$dev_deb" ]; then
+    ver="$(dpkg-deb -f "$rt_deb" Version)"
+    # The copy is not a git checkout yet: the bare project version.  The commit
+    # count is checked by the git run below.
+    if [ "$ver" = "0.3.1" ]; then pass "version $ver"; else fail "version '$ver' is not 0.3.1"; fi
+    dpkg-deb -x "$rt_deb" "$FIX/rt"
+    dpkg-deb -x "$dev_deb" "$FIX/dev"
+    so="$(find "$FIX/rt" -type f -name 'libtuikit.so*')"
+    if [ "${so##*/}" = "libtuikit.so.0.3.1" ]; then pass "the real file is libtuikit.so.0.3.1"
+    else fail "the shared library is '$so'"; fi
+    soname="$(readelf -d "$so" | sed -n 's/.*Library soname: \[\(.*\)\].*/\1/p')"
+    if [ "$soname" = "libtuikit.so.0.3" ]; then pass "SONAME libtuikit.so.0.3"
+    else fail "SONAME is '$soname'"; fi
+    shlibs="$(dpkg-deb -I "$rt_deb" shlibs)"
+    if [ "$shlibs" = "libtuikit 0.3 libtuikit0.3 (>= $ver)" ]; then pass "shlibs asks for at least $ver"
+    else fail "shlibs is '$shlibs'"; fi
+    if [ -f "$FIX/rt/usr/share/libtuikit0.3/schemes/default.scheme" ]; then pass "the scheme directory carries the series"
+    else fail "no /usr/share/libtuikit0.3/schemes/default.scheme"; fi
+
+    bad="$(cd "$FIX/dev" && find usr ! -type d | grep -Ev \
+        -e '^usr/include/tuikit0\.3/tuikit/[a-z]+\.h$' \
+        -e '^usr/lib/[^/]+/tuikit0\.3/libtuikit\.(so|a)$' \
+        -e '^usr/lib/[^/]+/pkgconfig/tuikit-0\.3\.pc$' \
+        -e '^usr/lib/[^/]+/cmake/tuikit-0\.3/[A-Za-z-]+\.cmake$' \
+        -e '^usr/share/man/man3/[a-z0-9_]+\.3tuikit03\.gz$' \
+        -e '^usr/share/man/man7/[a-z0-9_]+\.7tuikit03\.gz$' \
+        -e '^usr/share/doc/libtuikit0\.3-dev/' \
+        -e '^usr/share/lintian/overrides/libtuikit0\.3-dev$' || [ $? -eq 1 ])"
+    if [ -z "$bad" ]; then pass "every file of the -dev package has a series path"
+    else fail "files without a series path: $bad"; fi
+    for want in include/tuikit0.3/tuikit/tuikit.h share/man/man3/tui_buf_init.3tuikit03.gz \
+                share/man/man3/tui_buf_free.3tuikit03.gz share/man/man7/libtuikit.7tuikit03.gz; do
+        if [ -e "$FIX/dev/usr/$want" ]; then pass "$want"; else fail "$want is missing or dangling"; fi
+    done
+    lib="$(dirname "$so")"
+    devlib="$FIX/dev/usr/lib/${lib##*/}"
+    if [ "$(readlink "$devlib/tuikit0.3/libtuikit.so")" = "../libtuikit.so.0.3" ]; then
+        pass "the linker name points to the SONAME"
+    else fail "no libtuikit.so -> ../libtuikit.so.0.3"; fi
+    pc="$devlib/pkgconfig/tuikit-0.3.pc"
+    if grep -qxF "Version: $ver" "$pc" && grep -q '^includedir=.*/tuikit0\.3$' "$pc" &&
+       grep -q '^libdir=.*/tuikit0\.3$' "$pc"; then pass "tuikit-0.3.pc names the series paths"
+    else fail "tuikit-0.3.pc is wrong or missing"; fi
+    if grep -q 'set(PACKAGE_VERSION "0\.3\.1")' "$devlib/cmake/tuikit-0.3/tuikitConfigVersion.cmake"; then
+        pass "the CMake package has version 0.3.1"
+    else fail "the CMake package version is not 0.3.1"; fi
+else
+    fail "runtime or dev package missing for the series checks"
+fi
+
 ndates="$(printf '%s\n' "$dates" | sed '/^$/d' | sort -u | wc -l)"
 if [ "$ndates" -eq 1 ]; then pass "one build date: one run"
 else fail "$ndates build dates: '$dates'"; fi
@@ -133,10 +191,11 @@ rc=0
 "$FIX/src/manage.sh" package deb > "$FIX/tag.log" 2>&1 || rc=$?
 if [ "$rc" -eq 0 ]; then pass "package deb with an unreachable origin exits 0"
 else fail "package deb exits $rc; log follows"; cat "$FIX/tag.log" >&2; fi
-pver="$(dpkg-deb -f "$(find "$FIX/src/build/packages" -name 'libtuikit3_*.deb' | head -n 1)" Version)"
+pver="$(dpkg-deb -f "$(find "$FIX/src/build/packages" -name 'libtuikit0.3_*.deb' | head -n 1)" Version)"
 if [ "$pver" = "$(cd "$FIX/src" && sed -n 's/^project(libtuikit VERSION \([0-9.]*\) .*/\1/p' CMakeLists.txt).2" ]; then
     pass "version is project version + commit count ($pver)"
 else fail "unexpected version '$pver'"; fi
+case "$pver" in 0.3.1.[0-9]*) pass "a git build is 0.3.1.N" ;; *) fail "'$pver' is not 0.3.1.N" ;; esac
 if [ -z "$(git -C "$FIX/src" tag -l)" ]; then pass "package created no tag"
 else fail "package created a tag: $(git -C "$FIX/src" tag -l)"; fi
 

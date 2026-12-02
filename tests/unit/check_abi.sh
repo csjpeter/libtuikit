@@ -24,7 +24,7 @@ fail() { failed=$((failed + 1)); echo "FAIL: $1" >&2; }
 soname="$(readelf -d "$lib" | sed -n 's/.*Library soname: \[\(.*\)\].*/\1/p')"
 sover="${soname##*.so.}"
 case "$sover" in
-    ''|*[!0-9]*) echo "FAIL: cannot read the SOVERSION of $lib (soname '$soname')" >&2; exit 1 ;;
+    ''|*[!0-9.]*) echo "FAIL: cannot read the SOVERSION of $lib (soname '$soname')" >&2; exit 1 ;;
 esac
 record="$abi_dir/libtuikit$sover.abi"
 [ -f "$record" ] || { echo "FAIL: no ABI record for SOVERSION $sover: $record" >&2; exit 1; }

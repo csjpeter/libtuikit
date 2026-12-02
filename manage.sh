@@ -79,8 +79,8 @@ Commands:
                         changed against the mainline
   check-deep            QA 2: sanitizer-build tests (unit, pty, functional), valgrind and
                         coverage, one after the other; results in build/result/
-  package [deb|rpm|all] Build the packages with CPack into build/packages/ (libtuikit3,
-                        libtuikit-dev), lintian-checked; empty on failure; never tags or pushes
+  package [deb|rpm|all] Build the packages with CPack into build/packages/ (libtuikit0.3,
+                        libtuikit0.3-dev), lintian-checked; empty on failure; never tags or pushes
   tag-build VERSION     Make the annotated tag vVERSION on HEAD, locally; pushes nothing
   timing [KEY-N]        Print the gate line "Gate 1 (PROJECT, KEY-N): <total>s (...)" from
                         build/timing.log; with a ticket key, comment that line on the
@@ -707,12 +707,13 @@ run_lintian() {
         # The runtime package's shlibs must ask for "at least" this version:
         # "=" pins every dependant, and apt removes them on an upgrade.
         case "$(dpkg-deb -f "$deb" Package)" in
+        libtuikit*-dev) ;;
         libtuikit[0-9]*)
             local shlibs
             shlibs="$(dpkg-deb -I "$deb" shlibs)"
             echo "shlibs: $shlibs"
-            if ! grep -Eqx 'libtuikit [0-9]+ libtuikit[0-9]+ \(>= [0-9.]+\)' <<< "$shlibs"; then
-                echo "lintian: $(basename "$deb"): shlibs must be 'libtuikit N libtuikitN (>= VERSION)'" >&2
+            if ! grep -Eqx 'libtuikit [0-9.]+ libtuikit[0-9.]+ \(>= [0-9.]+\)' <<< "$shlibs"; then
+                echo "lintian: $(basename "$deb"): shlibs must be 'libtuikit S libtuikitS (>= VERSION)'" >&2
                 rc=1
             fi
             ;;
@@ -781,9 +782,9 @@ run_consumer() {
     echo "=== pkg-config ==="
     local cflags libs
     cflags="$(PKG_CONFIG_SYSROOT_DIR="$root" PKG_CONFIG_LIBDIR="$pc_dir" \
-              pkg-config --cflags libtuikit)"
+              pkg-config --cflags tuikit-0.3)"
     libs="$(PKG_CONFIG_SYSROOT_DIR="$root" PKG_CONFIG_LIBDIR="$pc_dir" \
-            pkg-config --libs libtuikit)"
+            pkg-config --libs tuikit-0.3)"
     echo "cflags: $cflags"
     echo "libs:   $libs"
     # shellcheck disable=SC2086

@@ -5,7 +5,7 @@
 
 # CMake package file for libtuikit.
 #
-#   find_package(tuikit 0.1 REQUIRED)
+#   find_package(tuikit 0.3 REQUIRED)
 #   target_link_libraries(my-program PRIVATE tuikit::tuikit)         # shared
 #   target_link_libraries(my-program PRIVATE tuikit::tuikit_static)  # static
 #
