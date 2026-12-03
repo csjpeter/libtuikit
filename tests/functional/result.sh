@@ -49,6 +49,7 @@ git -C "$FIX/tree" -c user.name=t -c user.email=t@example.org commit -q -m t
 # cmake: succeeds, unless MOCK_CMAKE_FAIL is set.
 cat > "$FIX/bin/cmake" <<'MOCK'
 #!/usr/bin/env bash
+[ -z "${MOCK_CMAKE_LOG:-}" ] || echo "$*" >> "$MOCK_CMAKE_LOG"
 [ -z "${MOCK_CMAKE_FAIL:-}" ] || { echo "mock cmake: refusing" >&2; exit 3; }
 MOCK
 # pkg-config: libptytest is installed (WORKSPACE_LIBS=system).
@@ -220,6 +221,14 @@ MOCK_COV=5 "$M" coverage > "$FIX/o.log" 2>&1 && rc=0 || rc=$?
 MOCK_unit="alpha bad1" "$M" coverage > "$FIX/o.log" 2>&1 && rc=0 || rc=$?
 [ "$rc" -ne 0 ] && grep -Eq '^suite: unit/bad1 fail ' "$f" && pass "a failing suite fails coverage and is listed" \
     || fail "failing suite hidden"
+
+echo "--- one number for the cores"
+export MOCK_unit="alpha"
+( unset TUIKIT_TEST_WORKERS; JOBS=3 MOCK_CMAKE_LOG="$FIX/cmake.args" "$M" test > "$FIX/o.log" 2>&1 )
+grep -q -- '--parallel 3$' "$FIX/cmake.args" && pass "JOBS from the environment bounds the build" || fail "JOBS ignored"
+: > "$FIX/cmake.args"
+TUIKIT_TEST_WORKERS=5 JOBS=3 MOCK_CMAKE_LOG="$FIX/cmake.args" "$M" test > "$FIX/o.log" 2>&1
+grep -q -- '--parallel 5$' "$FIX/cmake.args" && pass "TUIKIT_TEST_WORKERS goes first" || fail "TUIKIT_TEST_WORKERS ignored"
 
 echo "--- names: the inner loop"
 export MOCK_unit="alpha beta bad1" MOCK_pty="p1" MOCK_functional="f1"

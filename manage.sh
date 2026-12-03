@@ -33,9 +33,11 @@ COVERAGE_EXTERNAL_THRESHOLD=80
 
 # The one variable for the cores (policies/testing-model.md, "Tests run through
 # a work queue"): it bounds the workers of the test queue and every build.  A
-# build inside a queued item gets its share of it (run_item).  Nothing here
-# needs the devboard; it may only lower the number.
-JOBS="${TUIKIT_TEST_WORKERS:-$(nproc)}"
+# build inside a queued item gets its share of it (run_item).  It is
+# TUIKIT_TEST_WORKERS, else JOBS from the environment (the share of the cores a
+# gate is given), else every core.  Nothing here needs the devboard; it may
+# only lower the number.
+JOBS="${TUIKIT_TEST_WORKERS:-${JOBS:-$(nproc)}}"
 case "$JOBS" in
     ''|*[!0-9]*|0) echo "TUIKIT_TEST_WORKERS is '$JOBS'; it is a positive number" >&2; exit 1 ;;
 esac
@@ -108,7 +110,7 @@ and check that its pin is a release tag) or as the installed libptytest-dev
 Every test step (test, pty, functional, and the suites of valgrind and coverage) runs
 its suites through a work queue; check runs unit, pty and functional through one
 queue, with package, lintian and consumer in a lane beside it.  TUIKIT_TEST_WORKERS
-(default: every core) bounds the workers and every build.  Each worker takes one
+(default: JOBS, else every core) bounds the workers and every build.  Each worker takes one
 suite, writes its output into its own file and appends it, whole, to
 build/_logs/collect-*.log under a lock; the result is the one of a serial run
 (TUIKIT_TEST_WORKERS=1).  Nothing here needs the devboard.
