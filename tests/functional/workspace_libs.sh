@@ -24,7 +24,7 @@ case "$FIX" in
 esac
 
 run=0 failed=0
-pass() { run=$((run + 1)); echo "  ok: $1"; }
+pass() { run=$((run + 1)); echo "  PASS: $1"; }
 fail() { run=$((run + 1)); failed=$((failed + 1)); echo "  FAIL: $1" >&2; }
 cleanup() {
     case "$FIX" in
@@ -89,7 +89,7 @@ if pkg-config --exists libptytest; then
     rc=0; configure "$FIX/without" "$FIX/s1" "$FIX/s1.log" -DWORKSPACE_LIBS=system || rc=$?
     [ "$rc" -eq 0 ] && pass "configures with the package, no submodule" || fail "configure exits $rc"
     expect "the package, shared" "$FIX/s1.log" "libptytest: system package"
-    rc=0; cmake --build "$FIX/s1" --parallel "$(nproc)" --target test-buf > "$FIX/s1.build.log" 2>&1 || rc=$?
+    rc=0; cmake --build "$FIX/s1" --parallel "${TUIKIT_TEST_WORKERS:-1}" --target test-buf > "$FIX/s1.build.log" 2>&1 || rc=$?
     [ "$rc" -eq 0 ] && pass "a test builds against it" || { fail "build exits $rc"; cat "$FIX/s1.build.log" >&2; }
     rc=0; ctest --test-dir "$FIX/s1" -R test-buf > "$FIX/s1.ctest.log" 2>&1 || rc=$?
     [ "$rc" -eq 0 ] && pass "and passes" || { fail "ctest exits $rc"; cat "$FIX/s1.ctest.log" >&2; }

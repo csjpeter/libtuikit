@@ -606,6 +606,12 @@ static void cap_dialog(void) {
 
 /* ---- file chooser --------------------------------------------------- */
 
+static int cap_read_taken_in(void *arg) {
+    tui_filechooser *fc = arg;
+    tui_filechooser_poll(fc);
+    return !tui_filechooser_loading(fc);
+}
+
 static void cap_filechooser(void) {
     char root[256];
     snprintf(root, sizeof root, "%s/fc-cap-%d", TUIKIT_TEST_TMPDIR, (int)getpid());
@@ -615,10 +621,7 @@ static void cap_filechooser(void) {
     tui_filechooser fc;
     CHECK_INT(tui_filechooser_open(&fc, NULL, TUI_FC_OPEN, root, NULL), 0, "filechooser open");
     CHECK(fc.notify_fd >= 0, "a descriptor to wait on");
-    for (int i = 0; i < 500 && (tui_filechooser_poll(&fc), tui_filechooser_loading(&fc)); i++) {
-        struct pollfd pfd = { fc.notify_fd, POLLIN, 0 };
-        poll(&pfd, 1, 10);
-    }
+    CHECK_INT(cap_wait_for(cap_read_taken_in, &fc, 5000), 0, "the read is taken in");
     CHECK_INT(tui_filechooser_loading(&fc), 0, "the background read ended");
     char want[300];
     snprintf(want, sizeof want, "%s/", root);
@@ -656,10 +659,7 @@ static void cap_filechooser(void) {
     CHECK_INT(tui_filechooser_handle(&fc, &ev), TUI_FC_CANCELLED, "Esc cancels");
     tui_filechooser_free(&fc);
     CHECK_INT(tui_filechooser_open(&fc, NULL, TUI_FC_DIR, root, NULL), 0, "directory mode");
-    for (int i = 0; i < 500 && (tui_filechooser_poll(&fc), tui_filechooser_loading(&fc)); i++) {
-        struct pollfd pfd = { fc.notify_fd, POLLIN, 0 };
-        poll(&pfd, 1, 10);
-    }
+    CHECK_INT(cap_wait_for(cap_read_taken_in, &fc, 5000), 0, "the read is taken in");
     ev = cap_ev("\r");
     CHECK_INT(tui_filechooser_handle(&fc, &ev), TUI_FC_OK, "Enter on the directory shown chooses it");
     CHECK_STR(fc.path, root, "the directory");

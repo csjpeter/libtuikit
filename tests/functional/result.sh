@@ -24,7 +24,7 @@ case "$FIX" in
 esac
 
 run=0 failed=0
-pass() { run=$((run + 1)); echo "  ok: $1"; }
+pass() { run=$((run + 1)); echo "  PASS: $1"; }
 fail() { run=$((run + 1)); failed=$((failed + 1)); echo "  FAIL: $1" >&2; }
 check() {   # <label> <command...>
     local label="$1"
@@ -196,11 +196,11 @@ echo "--- valgrind runs every unit suite and no other kind"
     && grep -q '^suite: alpha ' "$R/valgrind.result" && pass "unit suites only" || fail "valgrind result"
 # A PATH of its own, with the mocks and the tools manage.sh uses, but no valgrind.
 mkdir -p "$FIX/min"
-for t in bash git date mkdir rm mv sed awk grep cat dirname tee sort paste head nproc ls tail; do
+for t in bash git date mkdir rm mv sed awk grep cat dirname tee sort paste head ls tail; do
     ln -s "$(command -v "$t")" "$FIX/min/$t"
 done
 for t in cmake ctest lcov pkg-config; do ln -s "$FIX/bin/$t" "$FIX/min/$t"; done
-rc=0; PATH="$FIX/min" "$M" valgrind > "$FIX/o.log" 2>&1 || rc=$?
+rc=0; PATH="$FIX/min" TUIKIT_TEST_WORKERS=1 "$M" valgrind > "$FIX/o.log" 2>&1 || rc=$?
 [ "$rc" -ne 0 ] && has "$R/valgrind.result" "status: error" && pass "a missing tool fails, no skip" || fail "missing valgrind did not fail"
 
 echo "--- coverage: two scopes, each with its suites and its figure"
@@ -220,6 +220,42 @@ MOCK_COV=5 "$M" coverage > "$FIX/o.log" 2>&1 && rc=0 || rc=$?
 MOCK_unit="alpha bad1" "$M" coverage > "$FIX/o.log" 2>&1 && rc=0 || rc=$?
 [ "$rc" -ne 0 ] && grep -Eq '^suite: unit/bad1 fail ' "$f" && pass "a failing suite fails coverage and is listed" \
     || fail "failing suite hidden"
+
+echo "--- names: the inner loop"
+export MOCK_unit="alpha beta bad1" MOCK_pty="p1" MOCK_functional="f1"
+f="$R/test.result"
+"$M" test alpha beta bad1 > "$FIX/o.log" 2>&1 || true
+cp "$f" "$FIX/whole.result"
+has "$f" "suites: 3" && pass "names that are the whole kind write the result" || fail "whole named run"
+rc=0; "$M" test alpha > "$FIX/o.log" 2>&1 || rc=$?
+[ "$rc" -eq 0 ] && has "$FIX/o.log" "named run: 1 passed, 0 failed" && pass "one name: its own summary line" || fail "one name: $rc"
+check "a partial run leaves the whole result" cmp -s "$f" "$FIX/whole.result"
+rc=0; "$M" test '*a*' > "$FIX/o.log" 2>&1 || rc=$?
+[ "$rc" -ne 0 ] && has "$FIX/o.log" "named run: 2 passed, 1 failed" && pass "a glob chooses every match" || fail "glob: $rc"
+rc=0; "$M" test nonesuch > "$FIX/o.log" 2>&1 || rc=$?
+[ "$rc" -eq 2 ] && has "$FIX/o.log" "alpha" && pass "an unknown name: 2, the names printed" || fail "unknown name: $rc"
+rc=0; "$M" test --list > "$FIX/o.log" 2> "$FIX/e.log" || rc=$?
+[ "$rc" -eq 0 ] && [ "$(paste -sd' ' "$FIX/o.log")" = "alpha beta bad1" ] && pass "--list: every name, one per line" \
+    || { fail "--list: $rc"; cat "$FIX/o.log" "$FIX/e.log" >&2; }
+# A compiled suite lists its tests (-l).  The stand-in has no "#!" line, so
+# manage.sh takes it for a program; bash runs it all the same.
+mkdir -p "$FIX/tree/build/tests/unit/bin"
+printf 'echo test_one\necho test_two\n' > "$FIX/tree/build/tests/unit/bin/alpha"
+chmod +x "$FIX/tree/build/tests/unit/bin/alpha"
+rc=0; ( cd "$FIX/tree" && "$M" test --list ) > "$FIX/o.log" 2> "$FIX/e.log" || rc=$?
+has "$FIX/o.log" "alpha:test_two" && pass "--list names SUITE:TEST" || { fail "no SUITE:TEST"; cat "$FIX/o.log" "$FIX/e.log" >&2; }
+rc=0; ( cd "$FIX/tree" && "$M" test 'alpha:test_two' ) > "$FIX/o.log" 2>&1 || rc=$?
+[ "$rc" -eq 0 ] && has "$FIX/o.log" "named run: 1 passed, 0 failed" && pass "SUITE:TEST runs its suite" || fail "SUITE:TEST: $rc"
+rm -f "$FIX/tree/build/tests/unit/bin/alpha"
+
+echo "--- gate 1: one queue, every failed test in the summary"
+export MOCK_unit="alpha bad1" MOCK_pty="p1" MOCK_functional="f1"
+rc=0; TUIKIT_TEST_WORKERS=2 MAINLINE_REFS=none "$M" check > "$FIX/o.log" 2>&1 || rc=$?
+[ "$rc" -ne 0 ] && pass "check fails" || fail "check exit 0"
+grep -A1 '^failed tests:' "$FIX/o.log" | grep -q 'FAIL unit bad1 ' && pass "the failed suite heads the summary" \
+    || { fail "bad1 not named"; cat "$FIX/o.log" >&2; }
+grep -q 'Assertions failed:2' "$FIX/o.log" && pass "the collector is on the output" || fail "output hidden"
+! grep -q '^valgrind ' "$FIX/o.log" && pass "no stale result of an earlier verb" || fail "stale valgrind counts shown"
 
 echo "--- an unknown verb exits 2, help exits 0"
 rc=0; "$M" nonesuch > "$FIX/o.log" 2>&1 || rc=$?

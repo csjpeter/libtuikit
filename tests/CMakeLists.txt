@@ -178,6 +178,8 @@ project_test(unit check-roles    SCRIPT unit/check_roles.sh ARGS ${CMAKE_SOURCE_
 project_test(unit check-version  SCRIPT unit/check_version.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR} TIMEOUT 60)
 project_test(unit check-platform  SCRIPT unit/check_platform.sh ARGS ${CMAKE_SOURCE_DIR} TIMEOUT 60)
 project_test(unit check-private-names SCRIPT unit/check_private_names.sh ARGS ${CMAKE_SOURCE_DIR} TIMEOUT 60)
+# The wait helper is the only place of the tests that sleeps.
+project_test(unit check-waits    SCRIPT unit/check_waits.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR} TIMEOUT 60)
 # Every declared test is in bin/, and nothing else is.
 project_test(unit check-tests    SCRIPT unit/check_tests.sh ARGS ${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt ${TUIKIT_TEST_BIN_ROOT} TIMEOUT 60)
 
@@ -228,7 +230,9 @@ target_compile_definitions(test-compat-pty PRIVATE HARNESS="$<TARGET_FILE:compat
 add_dependencies(test-compat-pty compat-harness)
 
 # --- functional: manage.sh itself, with mocks of our own ------------------
-project_test(functional package-output SCRIPT functional/package_output.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR} TIMEOUT 900)
+project_test(functional package-output SCRIPT functional/package_output.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR} run TIMEOUT 900)
+project_test(functional package-refused SCRIPT functional/package_output.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR} refused TIMEOUT 900)
+project_test(functional package-tag SCRIPT functional/package_output.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR} tag TIMEOUT 900)
 project_test(functional workspace-libs SCRIPT functional/workspace_libs.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR} TIMEOUT 900)
 project_test(functional timing SCRIPT functional/timing.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR} TIMEOUT 300)
 project_test(functional result SCRIPT functional/result.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR} TIMEOUT 300)

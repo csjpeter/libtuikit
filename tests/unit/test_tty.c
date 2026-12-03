@@ -150,6 +150,7 @@ static void test_read_key(void) {
     ASSERT_EQ_INT(c, 'b', "next byte is b");
 
     /* A lone ESC is reported after the ESC delay. */
+    ASSERT(wait_for_quiet_machine("the ESC delay") == 0, "a quiet machine");
     tpair_type(&p, "\x1b");
     int64_t t0 = test_now_ms();
     ASSERT_EQ_INT(tui_tty_read_key(p.slave, &ev), 1, "read Esc");

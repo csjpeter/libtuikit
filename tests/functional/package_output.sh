@@ -13,11 +13,21 @@
 # touched.  The failing run uses a lintian of our own that refuses
 # everything: the mock is the only outside world here.
 #
-# Usage: package_output.sh <source dir> <scratch dir>
+# Three parts, each an item of the test queue of its own (one package build
+# or more each): run, refused, tag.
+#
+# Usage: package_output.sh <source dir> <scratch dir> <run|refused|tag>
 set -euo pipefail
 
 SRC="$1"
 TMP="$2"
+PART="$3"
+case "$PART" in
+    run) floor=10 ;;
+    refused) floor=4 ;;
+    tag) floor=10 ;;
+    *) echo "FAIL: unknown part '$PART'" >&2; exit 1 ;;
+esac
 FIX="$TMP/package-$$"
 case "$FIX" in
     /*/package-[0-9]*) ;;
@@ -25,7 +35,7 @@ case "$FIX" in
 esac
 
 run=0 failed=0
-pass() { run=$((run + 1)); echo "  ok: $1"; }
+pass() { run=$((run + 1)); echo "  PASS: $1"; }
 fail() { run=$((run + 1)); failed=$((failed + 1)); echo "  FAIL: $1" >&2; }
 
 cleanup() {
@@ -44,6 +54,7 @@ mkdir -p "$FIX/src"
 mkdir -p "$FIX/src/build/packages"
 : > "$FIX/src/build/packages/libtuikit0.3_0.0.1_amd64.deb"
 
+if [ "$PART" = run ]; then
 echo "--- a successful run"
 rc=0
 "$FIX/src/manage.sh" package deb > "$FIX/ok.log" 2>&1 || rc=$?
@@ -158,8 +169,14 @@ ndates="$(printf '%s\n' "$dates" | sed '/^$/d' | sort -u | wc -l)"
 if [ "$ndates" -eq 1 ]; then pass "one build date: one run"
 else fail "$ndates build dates: '$dates'"; fi
 
+fi
+
+if [ "$PART" = refused ]; then
 echo "--- a run that lintian refuses"
 mkdir -p "$FIX/mock"
+mkdir -p "$FIX/src/build/packages"
+[ -e "$FIX/src/build/packages/libtuikit0.3_0.0.1_amd64.deb" ] && pass "a package is there before the run" \
+    || fail "no earlier package"
 cat > "$FIX/mock/lintian" <<'MOCK'
 #!/bin/sh
 echo "E: lintian mock: refused $*" >&2
@@ -176,6 +193,9 @@ left="$(cd "$FIX/src/build/packages" && find . -mindepth 1 | wc -l)"
 if [ "$left" -eq 0 ]; then pass "build/packages is empty"
 else fail "build/packages holds $left entries after a failed run"; fi
 
+fi
+
+if [ "$PART" = tag ]; then
 echo "--- package builds in a git checkout with an unreachable origin and makes no tag"
 (
     cd "$FIX/src"
@@ -230,9 +250,11 @@ if [ "$rc" -eq 2 ]; then pass "tag-build without VERSION exits 2"
 else fail "tag-build without VERSION exits $rc"; fi
 "$FIX/src/manage.sh" help | grep -q 'tag-build VERSION' && pass "help lists tag-build" || fail "help lacks tag-build"
 
+fi
+
 echo "Assertions run: $run, failed: $failed"
-if [ "$run" -lt 10 ]; then
-    echo "FAIL: $run assertions, fewer than the floor of 10" >&2
+if [ "$run" -lt "$floor" ]; then
+    echo "FAIL: $run assertions, fewer than the floor of $floor" >&2
     exit 1
 fi
 [ "$failed" -eq 0 ]
