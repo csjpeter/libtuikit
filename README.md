@@ -154,6 +154,7 @@ open-source project of the workspace):
 ./manage.sh deps        # build and test dependencies (root; the submodule too)
 WORKSPACE_LIBS=system ./manage.sh test    # the same tests against the package
 ./manage.sh test        # unit tests, ASAN + UBSan
+./manage.sh test test-decoder   # suites or tests by NAME (a glob too); --list prints every name
 ./manage.sh pty         # PTY tests, ASAN + UBSan
 ./manage.sh valgrind    # all tests under Valgrind, Release build
 ./manage.sh timing KEY-N  # the gate line "Gate 1 (PROJECT, KEY-N): ..." (build/timing.log), posted on the ticket

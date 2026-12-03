@@ -479,6 +479,7 @@ static void test_readline_tty(void) {
                   "interrupt flag (mamind)");
     o.interrupt = NULL;
     o.timeout_sec = 1;
+    ASSERT(wait_for_quiet_machine("the idle timeout") == 0, "a quiet machine");
     int64_t t0 = test_now_ms();
     ASSERT_EQ_INT(tui_readline("> ", buf, sizeof(buf), &o), TUI_READLINE_TIMEOUT, "idle timeout");
     int64_t dt = test_now_ms() - t0;

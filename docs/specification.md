@@ -1319,6 +1319,11 @@ Per `policies/testing-model.md`:
   of the tree, with mocks of our own (packaging: see section 8). The
   library has no binaries of its own to drive; the example's PTY test is
   its consumer check.
+- `test`, `pty` and `functional` take NAMEs (a suite, `SUITE:TEST`, a test,
+  a glob) and `--list`; `check` runs the three through one work queue with
+  package, lintian and consumer beside it, and `TUIKIT_TEST_WORKERS` bounds
+  the workers and every build. Tests wait with `tests/common/wait.h` only
+  (`unit/check-waits`).
 - Own runner (as libptytest's `test_helpers.h`): one process per suite,
   alarm, name filter, assertion floor. ASAN+UBSan, Valgrind, coverage on
   `src/` with a failing threshold of 100 % (above the 80 % floor).

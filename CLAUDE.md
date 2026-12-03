@@ -23,6 +23,7 @@ read, never changed; a fault found in them is reported to the human.
 ./manage.sh functional # manage.sh itself on a copy of the tree (packaging), with mocks
 ./manage.sh check      # QA 1: unit, pty, functional, package, lintian, consumer (no valgrind/sanitizer/coverage; docs-only diff skips the suites)
 ./manage.sh check-deep # QA 2: sanitizer-build tests, valgrind, coverage; results in build/result/
+./manage.sh test test-decoder 'test-decoder:test_paste*'   # suites or tests by NAME; --list prints every name
 build/tests/unit/bin/test-decoder <substring>   # one test
 ```
 
@@ -62,6 +63,8 @@ descriptors; everything else is pure and renders into a `tui_buf`.
 - `tests/unit/test_compat.c` and `tests/pty/test_compat_pty.c` carry
   email-cli's and tg-cli's terminal tests over; a change that breaks one
   takes a capability away from them.
+- Tests wait with `tests/common/wait.h` only (`check-waits` fails on a sleep or a counted loop elsewhere);
+  a section that measures time starts with `wait_for_quiet_machine()`.
 - Source, comments and documentation are in English. C11, libc only.
 - **The owner's private domain is in no file** (`policies/private-names-model.md`;
   `check-private-names` fails on it). Packaging contact is the commit identity.

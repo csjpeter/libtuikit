@@ -25,7 +25,7 @@ case "$FIX" in
 esac
 
 run=0 failed=0
-pass() { run=$((run + 1)); echo "  ok: $1"; }
+pass() { run=$((run + 1)); echo "  PASS: $1"; }
 fail() { run=$((run + 1)); failed=$((failed + 1)); echo "  FAIL: $1" >&2; }
 
 cleanup() {

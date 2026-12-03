@@ -13,6 +13,7 @@
 #include "test_helpers.h"
 #include "faults.h"
 #include "tty_fixture.h"
+#include "wait.h"
 #include "tuikit/tuikit.h"
 
 #include <errno.h>
@@ -882,7 +883,40 @@ static void test_cmdline_register_failures(void) {
     tui_cmdline_free(&cl);
 }
 
+/* The quiet-machine check of the test kit, with a load of our own. */
+static double falling_load(void *arg) {
+    double *load = arg;
+    double now = *load;
+    *load -= 1;
+    return now;
+}
+
+static void test_quiet_machine_wait(void) {
+    char *text = NULL;
+    size_t len = 0;
+    FILE *log = open_memstream(&text, &len);
+    ASSERT(log != NULL, "a log in memory");
+    double load = 4;
+    ASSERT_EQ_INT(test_wait_quiet("x", falling_load, &load, 2.5, 5000, log), 0, "the load falls");
+    fflush(log);
+    ASSERT(strstr(text, "waiting for a quiet machine before x: load 4.00, wanted below 2.50"), "start line");
+    ASSERT(strstr(text, "quiet after 0 s: load 2.00, going on"), "end line");
+    load = 1000;
+    ASSERT_EQ_INT(test_wait_quiet("y", falling_load, &load, 2.5, 30, log), -1, "the bound");
+    fflush(log);
+    ASSERT(strstr(text, "machine overloaded: load "), "says overloaded");
+    size_t before = len;
+    load = 0;
+    ASSERT_EQ_INT(test_wait_quiet("z", falling_load, &load, 2.5, 30, log), 0, "already quiet");
+    fflush(log);
+    ASSERT_EQ_INT((int)len, (int)before, "no line without a wait");
+    fclose(log);
+    free(text);
+    ASSERT(test_read_load(NULL) >= 0, "the real load is read");
+}
+
 static const TestCase tests[] = {
+    TEST_CASE(test_quiet_machine_wait),
     TEST_CASE(test_cmdline_register_failures),
     TEST_CASE(test_buf_failures),
     TEST_CASE(test_screen_failures),

@@ -31,7 +31,16 @@ COVERAGE_THRESHOLD=100
 COVERAGE_UNIT_THRESHOLD=80
 COVERAGE_EXTERNAL_THRESHOLD=80
 
-JOBS="$(nproc)"
+# The one variable for the cores (policies/testing-model.md, "Tests run through
+# a work queue"): it bounds the workers of the test queue and every build.  A
+# build inside a queued item gets its share of it (run_item).  It is
+# TUIKIT_TEST_WORKERS, else JOBS from the environment (the share of the cores a
+# gate is given), else every core.  Nothing here needs the devboard; it may
+# only lower the number.
+JOBS="${TUIKIT_TEST_WORKERS:-${JOBS:-$(nproc)}}"
+case "$JOBS" in
+    ''|*[!0-9]*|0) echo "TUIKIT_TEST_WORKERS is '$JOBS'; it is a positive number" >&2; exit 1 ;;
+esac
 
 # QA 1 (check) skips the suites when every path changed against the mainline
 # matches one of these shell patterns (policies/testing-model.md, "QA levels").
@@ -66,9 +75,10 @@ Commands:
                         (this project has none: says so, exits 0)
   build                 Release build (build/)
   debug                 Debug build with ASAN + UBSan (build/_debug)
-  test [ctest args]     Unit tests, ASAN + UBSan -- the command run most often
-  pty [ctest args]      PTY tests: real programs through a real PTY, ASAN + UBSan
-  functional [ctest args]  Functional tests: manage.sh itself, with mocks of our own
+  test [NAME...]        Unit tests, ASAN + UBSan -- the command run most often
+  pty [NAME...]         PTY tests: real programs through a real PTY, ASAN + UBSan
+  functional [NAME...]  Functional tests: manage.sh and the capabilities
+                        (test, pty and functional take --list: every name)
   coverage              Line coverage of the library (unit, external = functional + pty,
                         all together); fails below the thresholds; leaves the counters
                         in build/coverage/unit and build/coverage/external
@@ -98,14 +108,19 @@ and check that its pin is a release tag) or as the installed libptytest-dev
 (WORKSPACE_LIBS=system); WORKSPACE_LIBS=auto takes the package when present.
 
 Every test step (test, pty, functional, and the suites of valgrind and coverage) runs
-its suites through one work queue: TUIKIT_TEST_WORKERS workers (default nproc) each
-take one suite, write its output into their own file and append it, whole, to
+its suites through a work queue; check runs unit, pty and functional through one
+queue, with package, lintian and consumer in a lane beside it.  TUIKIT_TEST_WORKERS
+(default: JOBS, else every core) bounds the workers and every build.  Each worker takes one
+suite, writes its output into its own file and appends it, whole, to
 build/_logs/collect-*.log under a lock; the result is the one of a serial run
 (TUIKIT_TEST_WORKERS=1).  Nothing here needs the devboard.
 
-One suite, or one test of a suite:
-  ./manage.sh test -R test-decoder
-  build/tests/unit/bin/test-decoder test_paste    (substring filter; -l lists)
+One suite, or one test of a suite (NAME: a suite, SUITE:TEST, a test, or a glob):
+  ./manage.sh test test-decoder
+  ./manage.sh test 'test-decoder:test_paste*'
+  ./manage.sh test --list
+A named run writes the result file only when it ran the whole kind; an unknown
+name exits 2.
 USAGE
 }
 
@@ -253,6 +268,9 @@ RES_START=0
 RES_STARTED=""
 RES_SCOPES=()
 RES_SUITES=()
+# Every failed test of the run, one line each (failed_tests).
+FAILED_LIST="$BUILD_DIR/_logs/failed-tests.txt"
+FAILED_ALL="$BUILD_DIR/_logs/failed-gates.txt"
 
 # short_commit: the short id of HEAD, with + after it for a dirty tree.
 short_commit() {
@@ -337,18 +355,13 @@ parse_counts() {
     fi
 }
 
-# Workers of the test queue: one per core unless the caller says otherwise
-# (policies/testing-model.md, "Tests run through a work queue").  Nothing
-# here needs the devboard; it may only lower the number.
-TEST_WORKERS="${TUIKIT_TEST_WORKERS:-$JOBS}"
+# Workers of the test queue: the one variable for the cores.
+TEST_WORKERS="$JOBS"
 export BUILD_DIR
-case "$TEST_WORKERS" in
-    ''|*[!0-9]*|0) echo "TUIKIT_TEST_WORKERS is '$TEST_WORKERS'; it is a positive number" >&2; exit 1 ;;
-esac
 
 # Items that take the longest are queued first, so that a slow one does not
 # start last and hold the end of the run.  The rest keep ctest's order.
-QUEUE_FIRST="package-output workspace-libs qa-levels test-base result timing"
+QUEUE_FIRST="workspace-libs package-output package-tag package-refused qa-levels test-base result timing"
 
 # suite_log <prefix> <test name>: the own file of the suite's output.
 suite_log() {
@@ -361,54 +374,100 @@ suite_log() {
 # output in the worker's own file <log>, then the file is appended to the
 # collecting log and shown, as one piece, under a lock.  The exit status of
 # ctest and the seconds go to <log>.rec; the verdict is read from there.
+# A build inside the item uses the item's share of the cores (ITEM_JOBS); a
+# named run hands the chosen tests of a suite over in <item dir>/only.<name>.
 run_item() {
-    local idir="$1" dir="$2" prefix="$3" name="$4" log t0 crc=0
+    local idir="$1" dir="$2" prefix="$3" name="$4" log t0 crc=0 only=""
     log="$(suite_log "$prefix" "$name")"
     t0="$(date +%s)"
     mkdir -p "$(dirname "$log")"
-    ctest --test-dir "$dir" -R "^${name//./\\.}\$" -V --no-tests=error > "$log" 2>&1 || crc=$?
+    [ ! -f "$idir/only.$name" ] || only="$(< "$idir/only.$name")"
+    TUIKIT_TEST_ONLY="$only" TUIKIT_TEST_WORKERS="$ITEM_JOBS" CMAKE_BUILD_PARALLEL_LEVEL="$ITEM_JOBS" \
+        ctest --test-dir "$dir" -R "^${name//./\\.}\$" -V --no-tests=error > "$log" 2>&1 || crc=$?
     echo "$crc $(( $(date +%s) - t0 ))" > "$log.rec"
     flock "$idir/lock" sh -c 'cat "$1" >> "$2"; cat "$1"' _ "$log" "$idir/collect.log"
 }
 export -f run_item suite_log
 
-# run_suites <prefix> <build dir> <label regex> [ctest args]
-# Runs every suite of the label through one queue with TEST_WORKERS workers
-# (an item is one suite), and records it in the result in the order of
-# ctest's list, so that the result is the one of a serial run.  A failed
-# suite does not stop the others; the status is non-zero when any failed.
-# The suite's own output is shown, whole, when its item has ended.
-run_suites() {
-    local prefix="$1" dir="$2" label="$3" names ordered="" first="" rest="" name log st rc=0 crc secs idir
-    shift 3
-    names="$(ctest --test-dir "$dir" -N -L "$label" "$@" | sed -n 's/^ *Test *#[0-9]*: //p')" || return 1
-    if [ -z "$names" ]; then
-        echo "no tests found for label $label in $dir" >&2
-        return 1
-    fi
+# list_names <build dir> <label regex>: the tests of the label, one per line.
+list_names() {
+    ctest --test-dir "$1" -N -L "$2" | sed -n 's/^ *Test *#[0-9]*: //p'
+}
+
+# queue_new: a fresh item directory of the queue, in IDIR.
+queue_new() {
     mkdir -p "$BUILD_DIR/_logs"
-    idir="$(mktemp -d "$BUILD_DIR/_logs/queue-XXXXXX")"
-    : > "$idir/lock"
-    : > "$idir/collect.log"
-    for name in $names; do
+    IDIR="$(mktemp -d "$BUILD_DIR/_logs/queue-XXXXXX")"
+    : > "$IDIR/lock"
+    : > "$IDIR/collect.log"
+}
+
+# queue_run <prefix> <build dir> <collect log name> <test name>...
+# The one queue: TEST_WORKERS workers take one name each, the longest items
+# first, until the list is empty.  Uses and removes the directory in IDIR.
+queue_run() {
+    local prefix="$1" dir="$2" collect="$3" ordered="" first="" rest="" name log rc=0
+    shift 3
+    for name in "$@"; do
+        log="$(suite_log "$prefix" "$name")"
+        rm -f "${log:?}.rec"
         case " $QUEUE_FIRST " in
             *" ${name#*.} "*) first="$first$name"$'\n' ;;
             *) rest="$rest$name"$'\n' ;;
         esac
     done
     ordered="$first$rest"
-    for name in $names; do rm -f "$(suite_log "$prefix" "$name").rec"; done
-    # The queue: the workers take one name each, until the list is empty.
+    ITEM_JOBS=$(( JOBS / TEST_WORKERS ))
+    [ "$ITEM_JOBS" -ge 1 ] || ITEM_JOBS=1
+    export ITEM_JOBS
     printf '%s' "$ordered" | xargs -r -d '\n' -P "$TEST_WORKERS" -I{} \
-        bash -c 'run_item "$@"' _ "$idir" "$dir" "$prefix" {} || {
+        bash -c 'run_item "$@"' _ "$IDIR" "$dir" "$prefix" {} || {
         echo "the test queue itself failed" >&2
         rc=1
     }
-    for name in $names; do
+    # The collecting log: every item whole, in the order the workers ended.
+    cp "$IDIR/collect.log" "$BUILD_DIR/_logs/collect-$collect.log"
+    for name in "$@"; do rm -f "${IDIR:?}/only.${name:?}"; done
+    rm -f "${IDIR:?}/lock" "${IDIR:?}/collect.log"
+    rmdir "$IDIR"
+    return "$rc"
+}
+
+# failed_tests <step> <suite> <status> <log>: one line per failed test of the
+# suite -- step, suite, test name, a one-line cause and the log position.
+failed_tests() {
+    awk -v step="$1" -v suite="$2" -v st="$3" -v log_="$4" '
+        function out(test, cause, line) {
+            printf "FAIL %s %s %s: %s (%s:%d)\n", step, suite, test, substr(cause, 1, 160), log_, line
+            n++
+        }
+        { sub(/^[0-9]+: /, "") }
+        /^ +[A-Za-z0-9_]+ FAIL$/ {
+            out($1, cause == "" ? st : cause, causeline ? causeline : NR); cause = ""; causeline = 0; loose = 0; next
+        }
+        /FAIL/ && !/Assertions failed|checks, |checked: / {
+            text_ = $0; sub(/^ +/, "", text_)
+            if (cause == "") { cause = text_; causeline = NR }
+            if (text_ ~ /^FAIL: /) { sub(/^FAIL: /, "", text_); text[++loose] = text_; at[loose] = NR }
+        }
+        END {
+            for (i = 1; i <= loose; i++) out("-", text[i], at[i])
+            if (!n) out("-", cause == "" ? st : cause, causeline ? causeline : NR)
+        }' "$4"
+}
+
+# record_suites <step> <prefix> <test name>...: adds the verdict of every item
+# to the result, in the order given, and every failed test to the list of the
+# run.  Non-zero when any failed.
+record_suites() {
+    local step="$1" prefix="$2" name log st rc=0 crc secs
+    shift 2
+    for name in "$@"; do
         log="$(suite_log "$prefix" "$name")"
         if [ ! -f "$log.rec" ]; then
             echo "no result of item $name" >&2
             RES_SUITES+=("$prefix${name#*.} fail 0 1 0")
+            echo "FAIL $step $prefix${name#*.} -: no result ($log:0)" >> "$FAILED_LIST"
             rc=1
             continue
         fi
@@ -424,12 +483,30 @@ run_suites() {
                 st=fail
                 [ "$P_F" -gt 0 ] || P_F=1
             fi
+            failed_tests "$step" "$prefix${name#*.}" "$st" "$log" >> "$FAILED_LIST"
         fi
         RES_SUITES+=("$prefix${name#*.} $st $P_A $P_F $secs")
     done
-    # The collecting log: every item whole, in the order the workers ended.
-    cp "$idir/collect.log" "$BUILD_DIR/_logs/collect-${prefix//\//-}${label//[^a-z]/}.log"
-    ( cd "$idir" && rm -f lock collect.log ) && rmdir "$idir"
+    return "$rc"
+}
+
+# run_suites <prefix> <build dir> <label regex>
+# Runs every suite of the label through one queue (an item is one suite), and
+# records it in the result in the order of ctest's list, so that the result is
+# the one of a serial run.  A failed suite does not stop the others; the status
+# is non-zero when any failed.
+run_suites() {
+    local prefix="$1" dir="$2" label="$3" names rc=0
+    names="$(list_names "$dir" "$label")" || return 1
+    if [ -z "$names" ]; then
+        echo "no tests found for label $label in $dir" >&2
+        return 1
+    fi
+    queue_new
+    # shellcheck disable=SC2086
+    queue_run "$prefix" "$dir" "${prefix//\//-}${label//[^a-z]/}" $names || rc=1
+    # shellcheck disable=SC2086
+    record_suites "$RES_VERB" "$prefix" $names || rc=1
     return "$rc"
 }
 
@@ -437,32 +514,140 @@ run_suites() {
 # Tests
 # ---------------------------------------------------------------------------
 
-# run_label <verb> <label> [ctest args...]
-run_label() {
-    local verb="$1" label="$2" rc=0 tree="$BUILD_DIR_TEST" san=ON
+# test_tree: the tree and the sanitizer switch of this run, in TREE and SAN.
+# QA 1 (check) runs the suites on a build without sanitizers.
+test_tree() {
+    TREE="$BUILD_DIR_TEST"; SAN=ON
+    if [ -n "${QA1_PLAIN:-}" ]; then TREE="$BUILD_DIR_QA1"; SAN=OFF; fi
+}
+
+# The test tree builds the tests where the integrator runs them from:
+# build/tests/<category>/bin/<name>.
+build_tests() {
+    SANITIZE="$SAN" build_debug_into "$TREE" "$BUILD_DIR/tests" || return 1
+    # Evidence of an earlier run would be taken for this run's.
+    if [ -d "$TREE/evidence" ]; then
+        ( cd "$TREE" && rm -rf evidence )
+    fi
+}
+
+# with_test_env <command...>: halt_on_error makes a sanitiser finding fail the
+# suite instead of being printed and forgotten.  A failed screen assertion
+# leaves its evidence (report, screen, screen with colours) under the tree.
+with_test_env() {
+    PTYTEST_EVIDENCE_DIR="$TREE/evidence" \
+    ASAN_OPTIONS="halt_on_error=1:detect_leaks=1" \
+    UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1" \
+        "$@"
+}
+
+# suite_tests <kind> <suite>: the test names inside a compiled suite (its own
+# "-l"); a script suite and the capability programs have none.
+suite_tests() {
+    local bin="$BUILD_DIR/tests/$1/bin/$2"
+    [ -x "$bin" ] || return 0
+    [ "$(head -c 2 "$bin")" != '#!' ] || return 0
+    case "$2" in cap-*) return 0 ;; esac
+    "$bin" -l
+}
+
+# all_names <kind> <test name>...: every name a NAME argument can match, as
+# "<suite>" and "<suite>:<test>" lines.
+all_names() {
+    local kind="$1" name t tests
+    shift
+    for name in "$@"; do
+        echo "${name#*.}"
+        tests="$(suite_tests "$kind" "${name#*.}")" || return 1
+        for t in $tests; do echo "${name#*.}:$t"; done
+    done
+}
+
+# run_named <verb> <label> <NAME>...: the tests the names choose, through the
+# same queue and output.  Writes the result file only when that is the whole
+# kind.  An unknown name: the names, and status 2.
+run_named() {
+    local verb="$1" label="$2" names all n want hit rc=0 suite complete=1
+    local passed=0 bad=0 line st
+    local -A whole=() part=()
+    local chosen=()
     shift 2
-    # QA 1 (check) runs the same suites on a build without sanitizers.
-    if [ -n "${QA1_PLAIN:-}" ]; then tree="$BUILD_DIR_QA1"; san=OFF; fi
+    names="$(list_names "$TREE" "^${label}\$")" || return 1
+    [ -n "$names" ] || { echo "no tests found for label $label in $TREE" >&2; return 1; }
+    # shellcheck disable=SC2086
+    all="$(all_names "$label" $names)" || return 1
+    for want in "$@"; do
+        hit=0
+        while IFS= read -r n; do
+            case "$n" in
+                *:*)
+                    # shellcheck disable=SC2254
+                    case "$n" in
+                        $want) hit=1; part[${n%%:*}]+=" ${n#*:}" ;;
+                        *) case "${n#*:}" in $want) hit=1; part[${n%%:*}]+=" ${n#*:}" ;; esac ;;
+                    esac ;;
+                *)
+                    # shellcheck disable=SC2254
+                    case "$n" in $want) hit=1; whole[$n]=1 ;; esac ;;
+            esac
+        done <<< "$all"
+        if [ "$hit" -eq 0 ]; then
+            { echo "unknown test name '$want'; the names are:"; echo "$all"; } >&2
+            return 2
+        fi
+    done
+    for n in $names; do
+        suite="${n#*.}"
+        if [ -n "${whole[$suite]:-}" ]; then chosen+=("$n")
+        elif [ -n "${part[$suite]:-}" ]; then chosen+=("$n"); complete=0
+        else complete=0
+        fi
+    done
+    if [ "$complete" -eq 1 ]; then res_begin "$verb"; else RES_SUITES=(); fi
+    queue_new
+    for n in "${chosen[@]}"; do
+        suite="${n#*.}"
+        [ -n "${whole[$suite]:-}" ] || echo "${part[$suite]# }" > "$IDIR/only.$n"
+    done
+    with_test_env queue_run "" "$TREE" "named-$label" "${chosen[@]}" || rc=1
+    record_suites "$verb" "" "${chosen[@]}" || rc=1
+    for line in "${RES_SUITES[@]}"; do
+        read -r _ st _ <<< "$line"
+        if [ "$st" = pass ]; then passed=$((passed + 1)); else bad=$((bad + 1)); fi
+    done
+    [ "$complete" -eq 0 ] || res_end "$rc"
+    cat "$FAILED_LIST"
+    echo "named run: $passed passed, $bad failed"
+    return "$rc"
+}
+
+# run_label <verb> <label> [--list | NAME...]
+run_label() {
+    local verb="$1" label="$2" rc=0 names
+    shift 2
+    test_tree
+    if [ "${1:-}" = --list ]; then
+        build_tests >&2 || return 1
+        names="$(list_names "$TREE" "^${label}\$")" || return 1
+        # shellcheck disable=SC2086
+        all_names "$label" $names
+        return
+    fi
+    mkdir -p "$BUILD_DIR/_logs"
+    : > "$FAILED_LIST"
+    if [ "$#" -gt 0 ]; then
+        build_tests || return 1
+        run_named "$verb" "$label" "$@"
+        return
+    fi
     res_begin "$verb"
-    # The test tree builds the tests where the integrator runs them from:
-    # build/tests/<category>/bin/<name>.
-    if ! SANITIZE="$san" build_debug_into "$tree" "$BUILD_DIR/tests"; then
+    if ! build_tests; then
         res_end 1
         return 1
     fi
-    # Evidence of an earlier run would be taken for this run's.
-    if [ -d "$tree/evidence" ]; then
-        ( cd "$tree" && rm -rf evidence )
-    fi
-    # halt_on_error: a sanitiser finding fails the suite instead of being
-    # printed and forgotten.  A failed screen assertion leaves its evidence
-    # (report, screen, screen with colours) under the build tree.
-    PTYTEST_EVIDENCE_DIR="$tree/evidence" \
-    ASAN_OPTIONS="halt_on_error=1:detect_leaks=1" \
-    UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1" \
-        run_suites "" "$tree" "^${label}\$" "$@" || rc=1
-    if [ -d "$tree/evidence" ]; then
-        echo "Evidence of failed assertions: $tree/evidence"
+    with_test_env run_suites "" "$TREE" "^${label}\$" || rc=1
+    if [ -d "$TREE/evidence" ]; then
+        echo "Evidence of failed assertions: $TREE/evidence"
     fi
     res_end "$rc"
     return "$rc"
@@ -639,7 +824,7 @@ do_package() {
     done
 
     # A package that is not lintian-clean is not a result.
-    if [ "$generators" != "RPM" ] && ! run_lintian; then
+    if [ "$generators" != "RPM" ] && [ -z "${PKG_LINTIAN_LATER:-}" ] && ! run_lintian; then
         echo "package: lintian refused the packages; $PKG_DIR left empty" >&2
         empty_pkg_dir
         return 1
@@ -857,12 +1042,64 @@ qa1_gates() {
     fi
 }
 
-# run_gates <names>: each gate with its log, and a summary.  Sets
-# GATES_FAILED to the number of gates that failed.
+# run_step <name>: one gate; its output is the step's.
+run_step() {
+    case "$1" in
+        unit)       run_unit ;;
+        pty)        run_pty ;;
+        functional) run_functional ;;
+        valgrind)   run_valgrind ;;
+        coverage)   run_coverage ;;
+        package)    do_package all ;;
+        lintian)    run_lintian ;;
+        consumer)   run_consumer ;;
+    esac
+}
+
+# gate_verdict <gate> <exit>: records it in RESULT and prints it.
+gate_verdict() {
+    local g="$1" rc="$2"
+    if [ "$rc" -eq 0 ]; then
+        RESULT[$g]=PASS
+        printf '%-10s PASS\n' "$g"
+    else
+        RESULT[$g]="FAIL (exit $rc, see $BUILD_DIR/_logs/$g.log)"
+        printf '%-10s FAIL\n' "$g"
+        GATES_FAILED=$((GATES_FAILED + 1))
+    fi
+}
+
+# gate_summary <gates>: the failed tests first, then the verdicts and the
+# counts of the result files of this run (and of no earlier one).
+gate_summary() {
+    local g verb rf
+    echo
+    echo "=== summary ==="
+    if [ -s "$FAILED_ALL" ]; then
+        echo "failed tests:"
+        sed 's/^/  /' "$FAILED_ALL"
+    fi
+    for g in $1; do printf '%-10s %s\n' "$g" "${RESULT[$g]}"; done
+    for g in $1; do
+        case "$g" in
+            unit) verb=test ;;
+            pty|functional|valgrind|coverage) verb="$g" ;;
+            *) continue ;;
+        esac
+        rf="$RES_DIR/$verb.result"
+        [ -f "$rf" ] || continue
+        printf '%-12s %s assertions, %s failed\n' "$verb" \
+               "$(sed -n 's/^assertions: //p' "$rf")" "$(sed -n 's/^failed: //p' "$rf")"
+    done
+}
+
+# run_gates <names>: the gates one after the other, each shown whole and kept
+# in its log, and a summary.  Sets GATES_FAILED to the number of failed gates.
 run_gates() {
-    local logdir="$BUILD_DIR/_logs" gates="$1" g rc rf n=0 m=0
-    local -A result
+    local logdir="$BUILD_DIR/_logs" gates="$1" g rc n=0 m=0
+    local -A RESULT=()
     mkdir -p "$logdir"
+    : > "$FAILED_ALL"
     GATES_FAILED=0
     # M is known before the first step: the gates this run really does.
     for g in $gates; do m=$((m + 1)); done
@@ -871,37 +1108,109 @@ run_gates() {
         # steps": one line per step, on its own line of the standard output.
         n=$((n + 1))
         echo "step $n/$m: $g"
-        printf '%-10s ' "$g"
         rc=0
-        case "$g" in
-            unit)     run_unit       > "$logdir/$g.log" 2>&1 || rc=$? ;;
-            pty)      run_pty        > "$logdir/$g.log" 2>&1 || rc=$? ;;
-            functional) run_functional > "$logdir/$g.log" 2>&1 || rc=$? ;;
-            valgrind) run_valgrind   > "$logdir/$g.log" 2>&1 || rc=$? ;;
-            coverage) run_coverage   > "$logdir/$g.log" 2>&1 || rc=$? ;;
-            package)  do_package all > "$logdir/$g.log" 2>&1 || rc=$? ;;
-            lintian)  run_lintian    > "$logdir/$g.log" 2>&1 || rc=$? ;;
-            consumer) run_consumer   > "$logdir/$g.log" 2>&1 || rc=$? ;;
-        esac
-        if [ "$rc" -eq 0 ]; then
-            result[$g]=PASS
-            echo "PASS"
-        else
-            result[$g]="FAIL (exit $rc, see $logdir/$g.log)"
-            echo "FAIL -- last lines of $logdir/$g.log:"
-            tail -n 25 "$logdir/$g.log" | sed 's/^/    /'
-            GATES_FAILED=$((GATES_FAILED + 1))
-        fi
+        : > "$FAILED_LIST"
+        run_step "$g" 2>&1 | tee "$logdir/$g.log" || rc=$?
+        cat "$FAILED_LIST" >> "$FAILED_ALL"
+        gate_verdict "$g" "$rc"
     done
+    gate_summary "$gates"
+}
 
-    echo
-    echo "=== summary ==="
-    for g in $gates; do printf '%-10s %s\n' "$g" "${result[$g]}"; done
-    for rf in "$RES_DIR"/*.result; do
-        [ -f "$rf" ] || continue
-        printf '%-12s %s assertions, %s failed\n' "$(sed -n 's/^verb: //p' "$rf")" \
-               "$(sed -n 's/^assertions: //p' "$rf")" "$(sed -n 's/^failed: //p' "$rf")"
+# package_lane: package, lintian and consumer, one after the other, each into
+# its own log, the exit status into <log>.rc.  Lintian runs once, in its own
+# step; packages it refuses are removed at the end of the lane.
+package_lane() {
+    local logdir="$BUILD_DIR/_logs" g rc lint=0
+    for g in package lintian consumer; do
+        # A subshell with its own "set -e", outside any "||" list: the step
+        # functions rely on it.
+        set +e
+        ( set -e; PKG_LINTIAN_LATER=1; run_step "$g" ) > "$logdir/$g.log" 2>&1
+        rc=$?
+        set -e
+        echo "$rc" > "$logdir/$g.log.rc"
+        [ "$g" != lintian ] || lint="$rc"
     done
+    if [ "$lint" -ne 0 ]; then
+        echo "package: lintian refused the packages; $PKG_DIR left empty" >> "$logdir/lintian.log"
+        empty_pkg_dir
+    fi
+}
+
+# run_gate1: all of QA 1.  The suites of unit, pty and functional go through
+# one queue; package, lintian and consumer are a lane beside it, counted as one
+# of the cores (with one core it runs after the queue).
+run_gate1() {
+    local logdir="$BUILD_DIR/_logs" gates="unit pty functional package lintian consumer"
+    local g verb rc n name built=0 lane="" all_jobs="$JOBS"
+    local -A RESULT=() names=()
+    local items=()
+    mkdir -p "$logdir"
+    : > "$FAILED_ALL"
+    : > "$FAILED_LIST"
+    GATES_FAILED=0
+    for g in package lintian consumer; do
+        rm -f "${logdir:?}/${g:?}.log" "${logdir:?}/${g:?}.log.rc"
+    done
+    test_tree
+    # The three suite steps start together.
+    echo "step 1/6: unit"
+    echo "step 2/6: pty"
+    echo "step 3/6: functional"
+    for verb in test pty functional; do res_begin "$verb"; done
+    if build_tests > "$logdir/build-tests.log" 2>&1; then built=1; fi
+    cat "$logdir/build-tests.log"
+    if [ "$all_jobs" -gt 1 ]; then
+        JOBS=1
+        package_lane &
+        lane=$!
+        JOBS=$((all_jobs - 1))
+        TEST_WORKERS="$JOBS"
+    fi
+    if [ "$built" -eq 1 ]; then
+        for g in unit pty functional; do
+            names[$g]="$(list_names "$TREE" "^$g\$")" || names[$g]=""
+            # shellcheck disable=SC2206
+            items+=(${names[$g]})
+        done
+        queue_new
+        with_test_env queue_run "" "$TREE" gate1 "${items[@]}" ||
+            echo "FAIL gate1 queue -: the test queue failed ($logdir/collect-gate1.log:0)" >> "$FAILED_LIST"
+        [ ! -d "$TREE/evidence" ] || echo "Evidence of failed assertions: $TREE/evidence"
+    fi
+    JOBS="$all_jobs"
+    TEST_WORKERS="$all_jobs"
+    for g in unit pty functional; do
+        verb="$g"; [ "$g" != unit ] || verb=test
+        RES_VERB="$verb"; RES_SUITES=()
+        rc=0
+        if [ "$built" -eq 0 ] || [ -z "${names[$g]}" ]; then
+            rc=1
+            echo "FAIL $g - -: the suites could not be built or listed ($logdir/build-tests.log:0)" >> "$FAILED_LIST"
+        else
+            # shellcheck disable=SC2086
+            record_suites "$g" "" ${names[$g]} || rc=1
+        fi
+        res_end "$rc"
+        {
+            cat "$logdir/build-tests.log"
+            for name in ${names[$g]:-}; do cat "$(suite_log "" "$name")"; done
+        } > "$logdir/$g.log"
+        gate_verdict "$g" "$rc"
+    done
+    cat "$FAILED_LIST" >> "$FAILED_ALL"
+    if [ -n "$lane" ]; then wait "$lane"; else package_lane; fi
+    n=3
+    for g in package lintian consumer; do
+        n=$((n + 1))
+        echo "step $n/6: $g"
+        rc=1
+        [ ! -f "$logdir/$g.log" ] || cat "$logdir/$g.log"
+        [ ! -f "$logdir/$g.log.rc" ] || rc="$(< "$logdir/$g.log.rc")"
+        gate_verdict "$g" "$rc"
+    done
+    gate_summary "$gates"
 }
 
 # check is QA 1: unit, pty, functional and the package checks, the suites on
@@ -913,7 +1222,10 @@ run_check() {
         # A plain shell variable, not a prefix assignment: that would be
         # exported into the suites, and manage.sh runs itself in them.
         QA1_PLAIN=1
-        run_gates "$QA1_GATES"
+        case "$QA1_GATES" in
+            unit*) run_gate1 ;;
+            *) run_gates "$QA1_GATES" ;;
+        esac
         QA1_PLAIN=""
         if [ "$GATES_FAILED" -ne 0 ]; then
             echo "$GATES_FAILED gate(s) failed."

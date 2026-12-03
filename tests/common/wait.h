@@ -25,6 +25,7 @@
 #include <sys/ioctl.h>
 #include <sys/types.h>
 #include <time.h>
+#include <unistd.h>
 
 #define TEST_WAIT_STEP_MS 10
 
@@ -90,6 +91,67 @@ static inline int test_input_cond(void *arg) {
 static inline int test_wait_input(int fd, int bytes, int timeout_ms) {
     test_input_wait w = { fd, bytes };
     return test_wait_for(test_input_cond, &w, timeout_ms);
+}
+
+/*
+ * A section that measures time starts only on a machine that has the
+ * resources for it (policies/testing-model.md, "Timing tests wait for the
+ * machine").  The load measured is the kernel's CPU pressure ("some avg10",
+ * the percent of the last 10 s in which a task waited for a core): it follows
+ * the machine within seconds, the load average only within minutes.  The
+ * level of this project: below 60 %, where the sections still have their
+ * two- to twentyfold margins.
+ */
+#define TEST_QUIET_PRESSURE 60.0
+#define TEST_QUIET_CEILING_MS 100000
+
+static inline double test_read_load(void *unused) {
+    (void)unused;
+    FILE *f = fopen("/proc/pressure/cpu", "r");
+    if (!f) return -1;
+    double some = -1;
+    if (fscanf(f, "some avg10=%lf", &some) != 1) some = -1;
+    fclose(f);
+    return some;
+}
+
+typedef struct {
+    double (*load)(void *);
+    void *arg;
+    double wanted, seen;
+} test_quiet_wait;
+
+static inline int test_quiet_cond(void *arg) {
+    test_quiet_wait *w = arg;
+    w->seen = w->load(w->arg);
+    return w->seen >= 0 && w->seen < w->wanted;
+}
+
+/* The wait with its two log lines on @p log; the load comes from @p load.
+ * 0 when quiet, -1 at @p ceiling_ms.  The suite's alarm is held meanwhile. */
+static inline int test_wait_quiet(const char *section, double (*load)(void *), void *arg,
+                                  double wanted, int ceiling_ms, FILE *log) {
+    test_quiet_wait w = { load, arg, wanted, 0 };
+    if (test_quiet_cond(&w)) return 0;
+    fprintf(log, "waiting for a quiet machine before %s: load %.2f, wanted below %.2f\n",
+            section, w.seen, wanted);
+    fflush(log);
+    unsigned left = alarm(0);
+    int64_t t0 = test_now_ms();
+    int rc = test_wait_for(test_quiet_cond, &w, ceiling_ms);
+    if (left) alarm(left);
+    if (rc == 0)
+        fprintf(log, "quiet after %lld s: load %.2f, going on\n",
+                (long long)((test_now_ms() - t0) / 1000), w.seen);
+    else
+        fprintf(log, "FAIL: machine overloaded: load %.2f, wanted below %.2f\n", w.seen, wanted);
+    fflush(log);
+    return rc;
+}
+
+static inline int wait_for_quiet_machine(const char *section) {
+    return test_wait_quiet(section, test_read_load, NULL, TEST_QUIET_PRESSURE,
+                           TEST_QUIET_CEILING_MS, stdout);
 }
 
 #endif /* TUIKIT_WAIT_H */

@@ -52,15 +52,15 @@ static tui_fc_state send(tui_filechooser *fc, const char *keys) {
     return st;
 }
 
+static int read_taken_in(void *arg) {
+    tui_filechooser *fc = arg;
+    tui_filechooser_poll(fc);
+    return !tui_filechooser_loading(fc);
+}
+
 /* Waits (at most 5 s) until the read in progress has been taken in. */
 static int settle(tui_filechooser *fc) {
-    for (int i = 0; i < 500; i++) {
-        tui_filechooser_poll(fc);
-        if (!tui_filechooser_loading(fc)) return 1;
-        struct pollfd pfd = { fc->notify_fd, POLLIN, 0 };
-        poll(&pfd, 1, 10);
-    }
-    return 0;
+    return test_wait_for(read_taken_in, fc, 5000) == 0;
 }
 
 static int no_thread_running(void *unused) {

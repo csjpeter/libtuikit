@@ -136,6 +136,14 @@ static inline int test_text_gone_(PtySession *s, void *ctx) {
     } \
 } while (0)
 
+/* 1 when @p name is one of the space-separated words of @p list. */
+static inline int test_name_listed(const char *list, const char *name) {
+    size_t n = strlen(name);
+    for (const char *p = list; (p = strstr(p, name)) != NULL; p += n)
+        if ((p == list || p[-1] == ' ') && (p[n] == ' ' || p[n] == '\0')) return 1;
+    return 0;
+}
+
 static inline int test_run_suite(const char *suite, const TestCase *tests,
                                  size_t count, int min_assertions,
                                  unsigned alarm_seconds, int argc, char **argv) {
@@ -152,14 +160,18 @@ static inline int test_run_suite(const char *suite, const TestCase *tests,
     setvbuf(stdout, NULL, _IOLBF, 0);
 
     printf("--- %s ---\n", suite);
+    /* The tests a named run of manage.sh chose (exact names, spaces). */
+    const char *only = getenv("TUIKIT_TEST_ONLY");
+    if (only && !*only) only = NULL;
     int selected = 0;
     for (size_t i = 0; i < count; i++) {
         if (filter && !strstr(tests[i].name, filter)) continue;
+        if (only && !test_name_listed(only, tests[i].name)) continue;
         selected++;
         int failed_before = g_tests_failed;
         printf("  %s...\n", tests[i].name);
         tests[i].fn();
-        if (g_tests_failed != failed_before) printf("  -> %s FAILED\n", tests[i].name);
+        printf("  %s %s\n", tests[i].name, g_tests_failed != failed_before ? "FAIL" : "PASS");
     }
 
     printf("\n--- Results: %s ---\n", suite);
@@ -171,7 +183,7 @@ static inline int test_run_suite(const char *suite, const TestCase *tests,
         printf("FAIL: no test matches \"%s\"\n", filter);
         return EXIT_FAILURE;
     }
-    if (!filter && g_tests_run < min_assertions) {
+    if (!filter && !only && g_tests_run < min_assertions) {
         printf("FAIL: %d assertions, fewer than the floor of %d\n",
                g_tests_run, min_assertions);
         return EXIT_FAILURE;
