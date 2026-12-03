@@ -1324,6 +1324,9 @@ Per `policies/testing-model.md`:
   package, lintian and consumer beside it, and `TUIKIT_TEST_WORKERS` bounds
   the workers and every build. Tests wait with `tests/common/wait.h` only
   (`unit/check-waits`).
+- The gate 1 queue, worker bound, NAMEs and wait kit above are the work of the
+  code and test review TUI-157; its first upload to the `dev` suite was
+  0.3.1.252.
 - Own runner (as libptytest's `test_helpers.h`): one process per suite,
   alarm, name filter, assertion floor. ASAN+UBSan, Valgrind, coverage on
   `src/` with a failing threshold of 100 % (above the 80 % floor).
