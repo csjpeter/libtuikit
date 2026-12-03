@@ -52,7 +52,7 @@ typedef struct {
     int ctx;                /* pushed a prefix context */
     int has_url;
     size_t url_off, txt;
-    int resets;
+    int resets, in_cell;    /* with txt: which buffer the offset belongs to */
 } ent;
 typedef struct {
     int quote, ordered, count, pending, mw;
@@ -942,6 +942,7 @@ static void open_tag(H *h, int tag, const attrs *a, int selfclose) {
     case T_A:
         e.txt = tgt(h)->len;
         e.resets = h->resets;
+        e.in_cell = h->in_cell;
         if (a->href[0] && !a->bad_href && safe_url(a->href)) {
             e.has_url = 1;
             e.url_off = h->urls.len;
@@ -1029,7 +1030,9 @@ static void end_ent(H *h, ent *e) {
             tui_buf *t = tgt(h);
             tui_buf vis;
             tui_buf_init(&vis);
-            int moved = h->resets != e->resets;    /* a block inside the link flushed its text */
+            /* A block inside the link flushed its text, or the link outlived the cell it was
+             * opened in (or began outside one): the offset is then not into this text. */
+            int moved = h->resets != e->resets || h->in_cell != e->in_cell || e->txt > t->len;
             if (!moved)
                 visible(t->data + e->txt, t->len - e->txt, &vis);
             size_t vn = vis.data ? vis.len : 0;

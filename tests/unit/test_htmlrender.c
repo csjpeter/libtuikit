@@ -392,6 +392,53 @@ static void test_broken_markup(void) {
     tui_buf_free(&out);
 }
 
+/* TUI-158: a link that outlives its table cell, or the text it was opened in. */
+static void test_link_across_cells(void) {
+    /* the 36 bytes of the report: the link ends between cells, where no text is drawn */
+    ASSERT_EQ_STR(plain("<table><td><a href=http://v><ul><th>"), "   \xE2\x94\x82 ",
+                  "a link left open when its cell ends");
+    ASSERT_EQ_STR(plain("<table><td>long cell text <a href=http://v><ul><th></table>after"),
+                  "  long cell text  \xE2\x94\x82 \n\nafter", "the cell ends, then the table");
+    /* </a> in the next cell closes that cell first: both texts stay */
+    ASSERT_EQ_STR(plain("<table><td><a href=http://v>t<ul><th>y</a>"), "  t  \xE2\x94\x82 y",
+                  "a link closed in the next cell");
+    /* opened outside a cell, closed inside one, and the reverse */
+    ASSERT(strstr(plain("some text before <a href=http://v><ul><table><td>x"), "x") != NULL,
+           "a link opened before the table");
+    ASSERT(strstr(plain("<table><td>0123456789<a href=http://v><ul><tr>tail"), "0123456789") != NULL,
+           "a link closed after its row");
+}
+
+/* TUI-158: random mixes of the tags that move the text between buffers (fixed seed). */
+static void test_random_markup(void) {
+    static const char *const tok[] = {
+        "<table>", "</table>", "<tr>", "</tr>", "<td>", "</td>", "<th>", "</th>",
+        "<a href=http://v>", "</a>", "<ul>", "</ul>", "<ol>", "<li>", "</li>", "<p>", "</p>",
+        "<div>", "</div>", "<blockquote>", "<pre>", "</pre>", "<b>", "</b>", "<br>", "<hr>",
+        "<img alt=i>", "<script>", "</script>", "x", " ", "\n", "&amp;", "&#x6f22;", "\xC3\xA9",
+        "<", ">", "http://v",
+    };
+    const size_t ntok = sizeof tok / sizeof tok[0];
+    uint32_t seed = 158;
+    int failed = 0;
+    tui_buf in, out;
+    tui_buf_init(&in);
+    tui_buf_init(&out);
+    for (int i = 0; i < 20000; i++) {
+        tui_buf_reset(&in);
+        tui_buf_reset(&out);
+        seed = seed * 1103515245u + 12345u;
+        for (uint32_t k = 1 + (seed >> 16) % 40; k > 0; k--) {
+            seed = seed * 1103515245u + 12345u;
+            tui_buf_puts(&in, tok[(seed >> 16) % ntok]);
+        }
+        failed += tui_html_render(in.data, 40, i & 1, &out) != 0;
+    }
+    ASSERT_EQ_INT(failed, 0, "every mix renders (the sanitizers watch the reads)");
+    tui_buf_free(&in);
+    tui_buf_free(&out);
+}
+
 static void test_width(void) {
     ASSERT_EQ_STR(render("aaaa bbbb cccc dddd eeee ffff", 20, 0), "aaaa bbbb cccc dddd\neeee ffff", "wraps at the width");
     ASSERT_EQ_STR(render("aaaa bbbb cccc dddd eeee ffff", 5, 0), "aaaa bbbb cccc dddd\neeee ffff", "the least width is 20");
@@ -449,6 +496,8 @@ static const TestCase tests[] = {
     TEST_CASE(test_edges),
     TEST_CASE(test_dropped_content),
     TEST_CASE(test_broken_markup),
+    TEST_CASE(test_link_across_cells),
+    TEST_CASE(test_random_markup),
     TEST_CASE(test_width),
     TEST_CASE(test_realistic_mail),
 };
