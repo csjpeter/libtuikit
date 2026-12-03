@@ -488,6 +488,9 @@ static void cap_htmlrender(void) {
     CHECK_HAS(out.data, "\x1b[38;2;255;0;0mred\x1b[0m", "the colour carries SGR");
     CHECK_INT(tui_html_render("x", 40, 0, NULL), -1, "no output buffer");
     CHECK_INT(errno, EINVAL, "EINVAL");
+    tui_buf_reset(&out);
+    CHECK_INT(tui_html_render("<table><td><a href=http://v><ul><th>", 80, 0, &out), 0, "a link outliving its cell");
+    CHECK_HAS(out.data, "\xE2\x94\x82", "the two cells");
     tui_buf_free(&out);
 }
 

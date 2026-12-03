@@ -1170,7 +1170,9 @@ the parts so that a program cannot invent a binding.
   object, embed, iframe, applet, svg, math, select, textarea and comments are
   dropped with their content; a link shows "text (url)" only for http, https
   and mailto and when the URL is not the text; bidi overrides, BOM and
-  control characters are dropped or become spaces. **Broken markup** renders
+  control characters are dropped or become spaces. **A link that outlives its table
+  cell** (TUI-158) is not compared with its text: its URL follows where it
+  ends, and is not drawn if that is between cells. **Broken markup** renders
   what it can: unknown tags are ignored, an end tag closes down to its
   element, a stray one is ignored, li/td/th/tr/p close the previous one,
   an unfinished tag or entity is dropped or kept as text, the nesting is
