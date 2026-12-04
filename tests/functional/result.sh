@@ -71,13 +71,13 @@ cat > "$FIX/bin/ctest" <<MOCK
 FIX="$FIX"
 MOCK
 cat >> "$FIX/bin/ctest" <<'MOCK'
-mode=run label="" re=""
+mode=run label="" re="" dir=""
 while [ $# -gt 0 ]; do
     case "$1" in
         -N) mode=list ;;
         -L) label="$2"; shift ;;
         -R) re="$2"; shift ;;
-        --test-dir) shift ;;
+        --test-dir) dir="$2"; shift ;;
     esac
     shift
 done
@@ -94,6 +94,15 @@ if [ "$mode" = list ]; then
     exit 0
 fi
 name="${re#^}"; name="${name%\$}"; name="${name//\\/}"
+[ -z "${MOCK_RAN:-}" ] || echo "$name" >> "$MOCK_RAN"
+if [ -n "${MOCK_GCDA:-}" ]; then
+    # as an instrumented program: the notes in the build tree, the counters
+    # under GCOV_PREFIX (MOCK_STRAY: pty's beside the notes, no environment)
+    s="${name#*.}"; mkdir -p "$dir"; : > "$dir/$s.gcno"
+    to="${GCOV_PREFIX:-}$dir"
+    [ -z "${MOCK_STRAY:-}" ] || [ "${name%%.*}" != pty ] || to="$dir"
+    mkdir -p "$to"; : > "$to/$s.gcda"
+fi
 res="$(ls -t "$FIX"/tree/build/result/*.result 2>/dev/null | head -n 1)"
 [ -z "$res" ] || sed -n 's/^status: //p' "$res" >> "$FIX/seen"
 case "$name" in
@@ -204,23 +213,42 @@ for t in cmake ctest lcov pkg-config; do ln -s "$FIX/bin/$t" "$FIX/min/$t"; done
 rc=0; PATH="$FIX/min" TUIKIT_TEST_WORKERS=1 "$M" valgrind > "$FIX/o.log" 2>&1 || rc=$?
 [ "$rc" -ne 0 ] && has "$R/valgrind.result" "status: error" && pass "a missing tool fails, no skip" || fail "missing valgrind did not fail"
 
-echo "--- coverage: two scopes, each with its suites and its figure"
+echo "--- coverage: the raw counters per kind, no threshold, every suite once"
 export MOCK_unit="alpha beta" MOCK_pty="p1" MOCK_functional="f1" MOCK_COV=10
+export MOCK_GCDA=1 MOCK_RAN="$FIX/ran"
+: > "$MOCK_RAN"
+C="$FIX/tree/build/coverage"
 rc=0; "$M" coverage > "$FIX/o.log" 2>&1 || rc=$?
-[ "$rc" -eq 0 ] && pass "100 % passes" || { fail "exit $rc"; cat "$FIX/o.log" >&2; }
+[ "$rc" -eq 0 ] && pass "exit 0" || { fail "exit $rc"; cat "$FIX/o.log" >&2; }
 f="$R/coverage.result"
 has "$f" "status: pass" && pass "status pass" || fail "status: $(grep '^status' "$f")"
-has "$f" "scope: unit build/coverage/unit 10 10" && pass "unit scope line" || fail "unit scope: $(grep '^scope' "$f")"
-has "$f" "scope: external build/coverage/external 10 10" && pass "external scope line" || fail "external scope"
-grep -Eq '^suite: unit/alpha pass ' "$f" && grep -Eq '^suite: external/p1 pass ' "$f" \
-    && grep -Eq '^suite: external/f1 pass ' "$f" && pass "suites are named by scope" || fail "suite names"
-has "$f" "suites: 4" && pass "unit 2 + external 2" || fail "suites: $(grep '^suites' "$f")"
-MOCK_COV=5 "$M" coverage > "$FIX/o.log" 2>&1 && rc=0 || rc=$?
-[ "$rc" -ne 0 ] && has "$f" "exit: $rc" && has "$f" "status: fail" && pass "below the threshold: exit non-zero, status fail" \
-    || fail "low coverage accepted"
+[ "$(grep -c '^scope: ' "$f")" -eq 3 ] && pass "three scope lines" || fail "scopes: $(grep '^scope' "$f")"
+for k in unit functional pty; do
+    has "$f" "scope: $k build/coverage/$k 10 10" && pass "$k scope line" || fail "$k scope: $(grep '^scope' "$f")"
+done
+[ ! -e "$C/external" ] && pass "no build/coverage/external" || fail "external directory left"
+counters() { find "$C/$1" -name '*.gcda' -printf '%f\n' | sort | paste -sd' '; }
+for k in "unit alpha.gcda beta.gcda" "functional f1.gcda" "pty p1.gcda"; do
+    read -r kind want <<< "$k"
+    [ "$(counters "$kind")" = "$want" ] && pass "$kind: the counters of its suites only" || fail "$kind: $(counters "$kind")"
+done
+[ -z "$(find "$FIX/tree/build/_coverage" -name '*.gcda')" ] && [ -n "$(find "$FIX/tree/build/_coverage" -name '*.gcno')" ] \
+    && pass "one build tree with the notes, no counter left in it" || fail "build tree"
+[ "$(sort "$MOCK_RAN" | paste -sd' ')" = "functional.f1 pty.p1 unit.alpha unit.beta" ] \
+    && pass "every suite ran exactly once" || fail "ran: $(sort "$MOCK_RAN" | paste -sd' ')"
+grep -Eq '^suite: unit/alpha pass ' "$f" && grep -Eq '^suite: pty/p1 pass ' "$f" \
+    && grep -Eq '^suite: functional/f1 pass ' "$f" && pass "suites are named by kind" || fail "suite names"
+has "$f" "suites: 4" && pass "four suites" || fail "suites: $(grep '^suites' "$f")"
+MOCK_COV=1 "$M" coverage > "$FIX/o.log" 2>&1 && rc=0 || rc=$?
+[ "$rc" -eq 0 ] && has "$f" "status: pass" && pass "a low figure does not fail: no threshold" || fail "low figure: $rc"
+! grep -Eq 'COVERAGE[A-Z_]*THRESHOLD|threshold [0-9]' "$M" && pass "manage.sh holds no threshold" || fail "a threshold in manage.sh"
+MOCK_STRAY=1 "$M" coverage > "$FIX/o.log" 2>&1 && rc=0 || rc=$?
+[ "$rc" -eq 0 ] && [ "$(find "$C/pty/_stray" -name '*.gcda' -printf '%f')" = "p1.gcda" ] \
+    && pass "a counter written beside the objects goes to its kind" || fail "stray: $rc $(find "$C" -name '*.gcda')"
 MOCK_unit="alpha bad1" "$M" coverage > "$FIX/o.log" 2>&1 && rc=0 || rc=$?
-[ "$rc" -ne 0 ] && grep -Eq '^suite: unit/bad1 fail ' "$f" && pass "a failing suite fails coverage and is listed" \
-    || fail "failing suite hidden"
+[ "$rc" -ne 0 ] && has "$f" "exit: $rc" && has "$f" "status: fail" && grep -Eq '^suite: unit/bad1 fail ' "$f" \
+    && pass "a failing suite fails coverage and is listed" || fail "failing suite hidden"
+unset MOCK_GCDA MOCK_RAN
 
 echo "--- one number for the cores"
 export MOCK_unit="alpha"

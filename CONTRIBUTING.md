@@ -29,7 +29,7 @@ licence is not GPL-3.0-only compatible.
 ## Checks
 
 ```sh
-./manage.sh check     # every gate, including licence, lintian and the coverage floors
+./manage.sh check     # every gate, including licence and lintian
 ```
 
 A change that is not covered by a test which can fail is not finished.

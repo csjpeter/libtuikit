@@ -27,7 +27,7 @@ read, never changed; a fault found in them is reported to the human.
 build/tests/unit/bin/test-decoder <substring>   # one test
 ```
 
-`test`, `pty`, `functional`, `valgrind` and `coverage` write `build/result/<verb>.result` (`policies/manage-sh-model.md`); `coverage` leaves its counters in `build/coverage/unit` and `build/coverage/external`; `valgrind` runs the unit suites only; an unknown verb exits 2; `tests/functional/result.sh` tests this with mocks.
+`test`, `pty`, `functional`, `valgrind` and `coverage` write `build/result/<verb>.result` (`policies/manage-sh-model.md`); `coverage` runs every suite once on `build/_coverage`, leaves the counters per kind in `build/coverage/{unit,functional,pty}` and holds no threshold; `valgrind` runs the unit suites only; an unknown verb exits 2; `tests/functional/result.sh` tests this with mocks.
 
 ## Architecture
 
@@ -55,8 +55,8 @@ descriptors; everything else is pure and renders into a `tui_buf`.
 - **The width table is generated**, never edited: `cmake --build <dir>
   --target regen-width`. `test-text` compares it with the running glibc.
 - The library never prints. Errors are return values with `errno`.
-- **Every line of `src/` is run by a test** (`./manage.sh coverage` also enforces unit alone >= 80 % and PTY + functional caps >= 80 %, and fails
-  below 100 %). Failure paths are reached through `tests/common/faults.c`:
+- **Every line of `src/` is run by a test** (the per-file figures of `./manage.sh coverage` show what is
+  not; thresholds are the devboard's). Failure paths are reached through `tests/common/faults.c`:
   link-time wrappers (`-Wl,--wrap`) in the test binaries, armed per test.
   Never add a test hook to the library itself.
 - **Every capability has a functional test** (`policies/testing-model.md`): a new exported or inline function adds its call in `tests/functional/cap_*.c` and its row in `docs/functional-coverage.md` in the same commit; `unit.check-coverage-map` fails otherwise.
