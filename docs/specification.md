@@ -130,7 +130,8 @@ Added after the first implementation (2026-10-03):
   (`tests/unit/test_compat.c`, `tests/pty/test_compat_pty.c`).  One
   deliberate difference: email-cli read `ESC x` arriving together as Esc
   (dropping the `x`); libtuikit reads it as Alt+x.
-- Every line of `src/` is run by a test; the coverage gate is 100 %.
+- Every line of `src/` is run by a test; `./manage.sh coverage` holds no
+  threshold, the integrator judges its raw counters.
   Failure paths are reached by link-time fault injection in the test
   binaries only (`tests/common/faults.c`).
 - Tests wait for a condition, never for a clock: one helper per test
@@ -1328,8 +1329,10 @@ Per `policies/testing-model.md`:
   code and test review TUI-157; its first upload to the `dev` suite was
   0.3.1.252.
 - Own runner (as libptytest's `test_helpers.h`): one process per suite,
-  alarm, name filter, assertion floor. ASAN+UBSan, Valgrind, coverage on
-  `src/` with a failing threshold of 100 % (above the 80 % floor).
+  alarm, name filter, assertion floor. ASAN+UBSan, Valgrind, coverage:
+  every suite once on one instrumented tree (`build/_coverage`), the `.gcda`
+  per kind in `build/coverage/{unit,functional,pty}` (`GCOV_PREFIX`), no
+  threshold in `manage.sh` (the devboard's configuration holds them).
 - Every test is one `project_test(<category> <name> SOURCES|SCRIPT ...)`
   line in `tests/CMakeLists.txt` and is built into
   `build/tests/<category>/bin/<name>`, a script as a small generated

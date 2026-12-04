@@ -23,14 +23,6 @@ BUILD_DIR_QA1="$BUILD_DIR/_qa1"
 BUILD_DIR_VALGRIND="$BUILD_DIR/_valgrind"
 BUILD_DIR_CONSUMER="$BUILD_DIR/_consumer"
 
-# Line coverage of the library sources below this fails the run: every
-# line of src/ is run by a test (failure paths through tests/common/faults.c).
-COVERAGE_THRESHOLD=100
-# Policy floors (policies/testing-model.md): unit tests alone, and the
-# externally driven suites (functional + PTY) together.
-COVERAGE_UNIT_THRESHOLD=80
-COVERAGE_EXTERNAL_THRESHOLD=80
-
 # The one variable for the cores (policies/testing-model.md, "Tests run through
 # a work queue"): it bounds the workers of the test queue and every build.  A
 # build inside a queued item gets its share of it (run_item).  It is
@@ -79,9 +71,9 @@ Commands:
   pty [NAME...]         PTY tests: real programs through a real PTY, ASAN + UBSan
   functional [NAME...]  Functional tests: manage.sh and the capabilities
                         (test, pty and functional take --list: every name)
-  coverage              Line coverage of the library (unit, external = functional + pty,
-                        all together); fails below the thresholds; leaves the counters
-                        in build/coverage/unit and build/coverage/external
+  coverage              Line coverage of the library: every suite once, the raw counters
+                        per kind in build/coverage/{unit,functional,pty}, per-file
+                        figures; no threshold, fails only when a suite fails
   valgrind              Every unit suite under Valgrind on a clean Release build
   consumer              Build and run the example against the built .deb packages
   check                 QA 1: unit, pty, functional, package, lintian, consumer (no valgrind,
@@ -319,7 +311,7 @@ res_write() {
 }
 
 # res_end <exit>: the final file.  pass = exit 0; fail = suites ran and the
-# verb failed (a suite, or a threshold); error = the verb could not run them.
+# verb failed (a suite); error = the verb could not run them.
 res_end() {
     local code="$1" status=pass line
     [ -n "$RES_VERB" ] || return 0
@@ -686,7 +678,15 @@ run_valgrind() {
     return "$rc"
 }
 
-# cov_build <dir>: an instrumented build tree of its own.
+# Coverage (policies/manage-sh-model.md, "Coverage: the raw data the integrator
+# reads").  One instrumented build tree, build/_coverage, holds the .gcno;
+# every suite runs once, and the .gcda of each kind go into build/coverage/KIND
+# (GCOV_PREFIX), so nothing is shared or zeroed between the kinds.  No threshold
+# is here: the integrator computes the figures and the unions from the raw
+# counters and judges them.  What is printed and in the result file is
+# informational.  The build tree is outside build/coverage on purpose.
+COV_KINDS="unit functional pty"
+
 cov_build() {
     cmake -S "$SCRIPT_DIR" -B "$1" -DCMAKE_BUILD_TYPE=Debug \
           -DENABLE_COVERAGE=ON -DTUIKIT_ENABLE_ASAN=OFF -DTUIKIT_BUILD_TESTS=ON \
@@ -695,93 +695,99 @@ cov_build() {
     cmake --build "$1" --parallel "$JOBS"
 }
 
-cov_pct() {
-    lcov --summary "$1" | awk '/lines\.*:/ { sub("%", "", $2); print $2 }'
-}
-
-# cov_lines <tracefile>: "<covered> <total>" lines.
-cov_lines() {
-    lcov --summary "$1" | sed -n 's/.*(\([0-9][0-9]*\) of \([0-9][0-9]*\) lines).*/\1 \2/p'
-}
-
-# cov_scope <scope> <dir> <label regex>
-# The counters of <dir> are zeroed, the suites of the scope are run (their
-# verdict counts: a failing suite fails the run, the others still run), the
-# counters are captured and cut to the product code (src/), and listed per
-# file.  The tracefile is <dir>/<scope>.info, the figure is in $COV_PCT.
-# The counters themselves stay in <dir>, for the integrator's own gcov.
-cov_scope() {
-    local scope="$1" dir="$2" label="$3" info rc=0 lines
-    info="$dir/$scope.info"
-    lcov --zerocounters --directory "$dir" || return 1
-    run_suites "$scope/" "$dir" "$label" || rc=1
-    lcov --capture --directory "$dir" --output-file "$info.all" &&
-    lcov --extract "$info.all" "$SCRIPT_DIR/src/*" --output-file "$info" || return 1
-    echo "== per-file line coverage: $scope =="
-    lcov --list "$info" || return 1
-    COV_PCT="$(cov_pct "$info")"
-    lines="$(cov_lines "$info")"
-    if [ -z "$COV_PCT" ] || [ -z "$lines" ]; then
-        echo "coverage: could not read the line rate of $scope from lcov --summary" >&2
-        return 1
-    fi
-    RES_SCOPES+=("$scope build/coverage/$scope $lines")
+# cov_run <kind> <build dir>: the suites of one kind, their counters under
+# build/coverage/<kind>.  A program started with a cleared environment wrote its
+# counters beside the objects, during this kind: they are moved to its
+# directory (_stray/).  Non-zero when a suite failed.
+cov_run() {
+    local kind="$1" dir="$2" out="$BUILD_DIR/coverage/$1" rc=0 f to
+    mkdir -p "$out"
+    GCOV_PREFIX="$out" GCOV_PREFIX_STRIP=0 run_suites "$kind/" "$dir" "^$kind\$" || rc=1
+    while IFS= read -r f; do
+        to="$out/_stray/${f#/}"
+        mkdir -p "$(dirname "$to")" && mv "$f" "$to" || rc=1
+    done < <(find "$dir" -name '*.gcda')
     return "$rc"
 }
 
-# cov_require <name> <pct> <threshold>
-cov_require() {
-    echo "Line coverage of src/, $1: $2% (threshold $3%)"
-    if ! awk -v p="$2" -v t="$3" 'BEGIN { exit !(p >= t) }'; then
-        echo "coverage: $1 is $2%, below the threshold of $3%" >&2
-        return 1
-    fi
+# cov_extract <captured> <tracefile>: the capture cut to the product code.
+cov_extract() {
+    lcov --extract "$1" "$SCRIPT_DIR/src/*" --output-file "$2"
 }
 
-# Three figures (policies/testing-model.md, Coverage): unit tests alone,
-# the externally driven suites (functional, PTY and integration, through
-# the library's public interface) together, and every suite together
-# against the project's own, higher threshold.  The two scopes are two
-# instrumented build trees, build/coverage/unit and build/coverage/external,
-# each holding the counters of its own suites only.
+# cov_report <kind> <build dir> <work dir>: the per-file figures of one kind,
+# for the developer, and its scope line.  lcov wants each .gcda beside its
+# .gcno, so the pairs are put together in <work dir>/<kind>; the baseline
+# (<work dir>/base.info) brings in the lines no suite of the kind reached.
+cov_report() {
+    local kind="$1" dir="$2" work="$3" data="$BUILD_DIR/coverage/$1"
+    local f rel obj pairs=0 info lines pct
+    local add=(--add-tracefile "$3/base.info")
+    info="$work/$kind.info"
+    while IFS= read -r f; do
+        rel="${f#"$data"/}"
+        obj="${rel#_stray/}"
+        obj="/${obj%.gcda}"
+        mkdir -p "$(dirname "$work/$kind/${rel%.gcda}")" &&
+        cp "$obj.gcno" "$work/$kind/${rel%.gcda}.gcno" &&
+        cp "$f" "$work/$kind/$rel" || return 1
+        pairs=$((pairs + 1))
+    done < <(find "$data" -name '*.gcda')
+    if [ "$pairs" -gt 0 ]; then
+        lcov --capture --directory "$work/$kind" --output-file "$info.all" &&
+        cov_extract "$info.all" "$info.run" || return 1
+        add+=(--add-tracefile "$info.run")
+    else
+        echo "coverage: the $kind suites left no counters"
+    fi
+    lcov "${add[@]}" --output-file "$info" || return 1
+    echo "== per-file line coverage: $kind =="
+    lcov --list "$info" || return 1
+    lines="$(lcov --summary "$info" | sed -n 's/.*(\([0-9][0-9]*\) of \([0-9][0-9]*\) lines).*/\1 \2/p')"
+    pct="$(lcov --summary "$info" | awk '/lines\.*:/ { sub("%", "", $2); print $2 }')"
+    if [ -z "$lines" ] || [ -z "$pct" ]; then
+        echo "coverage: could not read the line rate of $kind from lcov --summary" >&2
+        return 1
+    fi
+    echo "Line coverage of src/, $kind: $pct%"
+    RES_SCOPES+=("$kind build/coverage/$kind $lines")
+}
+
 run_coverage() {
-    local unit_pct ext_pct all_pct rc=0 cov="$BUILD_DIR/coverage"
+    local rc=0 kind dir="$BUILD_DIR/_coverage" work="$BUILD_DIR/_coverage-report"
+    local all=()
     res_begin coverage
     if ! command -v lcov >/dev/null; then
         echo "lcov is not installed; install it with: ./manage.sh deps" >&2
         res_end 1
         return 1
     fi
-    if ! { ensure_libs && cov_build "$cov/unit" && cov_build "$cov/external"; }; then
+    if ! { ensure_libs && cov_build "$dir"; }; then
         res_end 1
         return 1
     fi
-    cov_scope unit "$cov/unit" '^unit$' || rc=1
-    unit_pct="$COV_PCT"
-    cov_scope external "$cov/external" '^(functional|pty)$' || rc=1
-    ext_pct="$COV_PCT"
-    if [ "$rc" -ne 0 ]; then
-        res_end 1
-        return 1
-    fi
-    lcov --add-tracefile "$cov/unit/unit.info" --add-tracefile "$cov/external/external.info" \
-         --output-file "$cov/coverage.info" || { res_end 1; return 1; }
+    # Counters and reports of an earlier run would be taken for this run's.
+    [ -d "$BUILD_DIR" ] || { echo "coverage: no directory: '$BUILD_DIR'" >&2; res_end 1; return 1; }
+    ( cd "$BUILD_DIR" && rm -rf coverage _coverage-report )
+    mkdir -p "$dir" "$work"
+    find "$dir" -name '*.gcda' -delete
+    for kind in $COV_KINDS; do
+        cov_run "$kind" "$dir" || rc=1
+    done
+    lcov --capture --initial --directory "$dir" --output-file "$work/base.all" &&
+    cov_extract "$work/base.all" "$work/base.info" || { res_end 1; return 1; }
+    for kind in $COV_KINDS; do
+        cov_report "$kind" "$dir" "$work" || { res_end 1; return 1; }
+        all+=(--add-tracefile "$work/$kind.info")
+    done
+    lcov "${all[@]}" --output-file "$work/all.info" || { res_end 1; return 1; }
     echo "== per-file line coverage: all suites together =="
-    lcov --list "$cov/coverage.info" || { res_end 1; return 1; }
-    all_pct="$(cov_pct "$cov/coverage.info")"
-    if [ -z "$all_pct" ]; then
-        echo "coverage: could not read a line rate from lcov --summary" >&2
-        res_end 1
-        return 1
-    fi
+    lcov --list "$work/all.info" || { res_end 1; return 1; }
+    echo "Line coverage of src/, all: $(lcov --summary "$work/all.info" | awk '/lines\.*:/ { print $2 }')"
     if command -v genhtml >/dev/null; then
-        genhtml --quiet "$cov/coverage.info" --output-directory "$cov/html" || rc=1
-        echo "HTML report: $cov/html/index.html"
+        genhtml --quiet "$work/all.info" --output-directory "$work/html" || rc=1
+        echo "HTML report: $work/html/index.html"
     fi
-    cov_require "unit tests alone" "$unit_pct" "$COVERAGE_UNIT_THRESHOLD" || rc=1
-    cov_require "externally driven (functional + pty)" "$ext_pct" "$COVERAGE_EXTERNAL_THRESHOLD" || rc=1
-    cov_require "all suites together" "$all_pct" "$COVERAGE_THRESHOLD" || rc=1
-    echo "Line coverage of src/: ${all_pct}% (threshold ${COVERAGE_THRESHOLD}%)"
     res_end "$rc"
     return "$rc"
 }
