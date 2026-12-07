@@ -6,17 +6,12 @@
 #ifndef LIBTUIKIT_WIDTH_TABLE_H
 #define LIBTUIKIT_WIDTH_TABLE_H
 
-/* Sorted, non-overlapping ranges of code points whose width is 0 or 2.
- * Generated into width_table.c by tools/gen-width.c. */
+/* The table (sorted, non-overlapping ranges of code points whose width is 0
+ * or 2) and its search, generated into width_table.c by tools/gen-width.c. */
 
 #include <stdint.h>
 
-typedef struct {
-    uint32_t lo, hi;
-    int      width;
-} tui_width_range;
-
-extern const tui_width_range tui__width_ranges[];
-extern const unsigned        tui__width_range_count;
+/* The width of a code point that is not a control: 0, 1 or 2. */
+int tui__width_lookup(uint32_t cp);
 
 #endif /* LIBTUIKIT_WIDTH_TABLE_H */

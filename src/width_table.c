@@ -4,7 +4,10 @@
 
 #include "width_table.h"
 
-const tui_width_range tui__width_ranges[] = {
+static const struct {
+    uint32_t lo, hi;
+    int      width;
+} ranges[] = {
     { 0x00300, 0x0036F, 0 },
     { 0x00483, 0x00489, 0 },
     { 0x00591, 0x005BD, 0 },
@@ -505,4 +508,13 @@ const tui_width_range tui__width_ranges[] = {
     { 0xE0100, 0xE01EF, 0 },
 };
 
-const unsigned tui__width_range_count = 498;
+int tui__width_lookup(uint32_t cp) {
+    unsigned lo = 0, hi = sizeof ranges / sizeof ranges[0];
+    while (lo < hi) {
+        unsigned mid = lo + (hi - lo) / 2;
+        if (cp < ranges[mid].lo) hi = mid;
+        else if (cp > ranges[mid].hi) lo = mid + 1;
+        else return ranges[mid].width;
+    }
+    return 1;
+}

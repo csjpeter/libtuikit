@@ -95,15 +95,7 @@ static int is_control(uint32_t cp) {
 int tui_cp_width(uint32_t cp) {
     if (is_control(cp)) return -1;
     if (cp < 0x300) return 1;     /* the table starts at U+0300 */
-    unsigned lo = 0, hi = tui__width_range_count;
-    while (lo < hi) {
-        unsigned mid = lo + (hi - lo) / 2;
-        const tui_width_range *r = &tui__width_ranges[mid];
-        if (cp < r->lo) hi = mid;
-        else if (cp > r->hi) lo = mid + 1;
-        else return r->width;
-    }
-    return 1;
+    return tui__width_lookup(cp);
 }
 
 /* The characters that make a terminal reorder text around them: the marks

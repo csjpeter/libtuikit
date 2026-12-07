@@ -444,7 +444,8 @@ uint32_t tui_cp_sanitize(uint32_t cp);         /* controls/DEL/C1 → U+00B7   *
 
 Widths come from a table generated at development time from glibc's
 C.UTF-8 `wcwidth()` by `tools/gen-width.c`, and committed as
-`src/width_table.c`. The program's locale therefore has no effect (lesson
+`src/width_table.c`, together with the search over it
+(`tui__width_lookup`). The program's locale therefore has no effect (lesson
 5: in the C locale glibc reports -1 for everything non-ASCII). A unit test
 re-derives the table from the running glibc and reports any difference, so
 a Unicode update is noticed rather than silently carried. Combining marks
@@ -1319,7 +1320,9 @@ Per `policies/testing-model.md`:
 - **functional** (`./manage.sh functional`): `manage.sh` itself, on a copy
   of the tree, with mocks of our own (packaging: see section 8). The
   library has no binaries of its own to drive; the example's PTY test is
-  its consumer check.
+  its consumer check. `gen-width` runs the table generator: its output is
+  the committed `src/width_table.c`, byte for byte, and a file it cannot
+  write is an error.
 - `test`, `pty` and `functional` take NAMEs (a suite, `SUITE:TEST`, a test,
   a glob) and `--list`; `check` runs the three through one work queue with
   package, lintian and consumer beside it, and `TUIKIT_TEST_WORKERS` bounds

@@ -187,7 +187,11 @@ endif()
 # The width table is generated at development time and committed; see
 # tools/gen-width.c.  "cmake --build <dir> --target regen-width" rewrites it.
 # ---------------------------------------------------------------------------
-add_executable(gen-width EXCLUDE_FROM_ALL tools/gen-width.c)
+# Built with the tests (functional.gen-width runs it), else only on demand.
+add_executable(gen-width tools/gen-width.c)
+if(NOT TUIKIT_BUILD_TESTS)
+    set_target_properties(gen-width PROPERTIES EXCLUDE_FROM_ALL ON)
+endif()
 target_compile_options(gen-width PRIVATE ${TUIKIT_WARNINGS})
 add_custom_target(regen-width
     COMMAND gen-width "${CMAKE_CURRENT_SOURCE_DIR}/src/width_table.c"
