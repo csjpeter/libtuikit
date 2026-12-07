@@ -53,8 +53,10 @@ int main(int argc, char **argv) {
         "\n"
         "#include \"width_table.h\"\n"
         "\n"
-        "const tui_width_range tui__width_ranges[] = {\n");
-    unsigned count = 0;
+        "static const struct {\n"
+        "    uint32_t lo, hi;\n"
+        "    int      width;\n"
+        "} ranges[] = {\n");
     unsigned cp = 0xA0;    /* below this everything is a control or width 1 */
     while (cp <= 0x10FFFF) {
         int w = table_width(cp);
@@ -62,10 +64,20 @@ int main(int argc, char **argv) {
         unsigned lo = cp;
         while (cp + 1 <= 0x10FFFF && table_width(cp + 1) == w) cp++;
         fprintf(out, "    { 0x%05X, 0x%05X, %d },\n", lo, cp, w);
-        count++;
         cp++;
     }
-    fprintf(out, "};\n\nconst unsigned tui__width_range_count = %u;\n", count);
+    fputs("};\n"
+          "\n"
+          "int tui__width_lookup(uint32_t cp) {\n"
+          "    unsigned lo = 0, hi = sizeof ranges / sizeof ranges[0];\n"
+          "    while (lo < hi) {\n"
+          "        unsigned mid = lo + (hi - lo) / 2;\n"
+          "        if (cp < ranges[mid].lo) hi = mid;\n"
+          "        else if (cp > ranges[mid].hi) lo = mid + 1;\n"
+          "        else return ranges[mid].width;\n"
+          "    }\n"
+          "    return 1;\n"
+          "}\n", out);
     if (out != stdout && fclose(out) != 0) {
         perror(argv[1]);
         return 1;
