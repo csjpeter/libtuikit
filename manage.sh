@@ -75,12 +75,15 @@ Commands:
                         per kind in build/coverage/{unit,functional,pty}, per-file
                         figures; no threshold, fails only when a suite fails
   valgrind              Every unit suite under Valgrind on a clean Release build
+  static                The code measures: devboard-cli code-quality on this tree, as a
+                        ratchet against code-quality.allow (docs/code-quality.md)
   consumer              Build and run the example against the built .deb packages
-  check                 QA 1: unit, pty, functional, package, lintian, consumer (no valgrind,
-                        sanitizer or coverage); skips the suites when only non-code paths
-                        changed against the mainline
-  check-deep            QA 2: sanitizer-build tests (unit, pty, functional), valgrind and
-                        coverage, one after the other; results in build/result/
+  check                 QA 1: static, unit, pty, functional, package, lintian, consumer (no
+                        valgrind, sanitizer or coverage); skips the suites when only
+                        non-code paths changed against the mainline
+  check-deep            QA 2: the full code quality analysis, sanitizer-build tests (unit,
+                        pty, functional), valgrind and coverage, one after the other;
+                        results in build/result/
   package [deb|rpm|all] Build the packages with CPack into build/packages/ (libtuikit0.3,
                         libtuikit0.3-dev), lintian-checked; empty on failure; never tags or pushes
   tag-build VERSION     Make the annotated tag vVERSION on HEAD, locally; pushes nothing
@@ -870,6 +873,52 @@ run_coverage() {
 }
 
 # ---------------------------------------------------------------------------
+# Code quality (policies/code-design-model.md, "The measures are held by one
+# static tool").  The tool is devboard-cli code-quality; nothing of it is here.
+# Its configuration is code-quality.conf, its ratchet code-quality.allow.
+# ---------------------------------------------------------------------------
+
+# The commit of the last green check-deep of this tree.  CODE_QUALITY_SINCE
+# overrides it (a fresh clone has no record).
+QUALITY_GREEN="$BUILD_DIR/code-quality.green"
+
+# code_quality <option...>: the tool on this tree.  Without it nothing was
+# checked, so that is a failure and never a skip.
+code_quality() {
+    if ! command -v devboard-cli >/dev/null; then
+        echo "code-quality: devboard-cli is not installed (package devboard); the check cannot be made" >&2
+        return 1
+    fi
+    # The test sources include libptytest's headers.
+    ensure_libs || return 1
+    devboard-cli code-quality "$@" "$SCRIPT_DIR"
+}
+
+# The ratchet: a new, grown or stale site and a new line of the allow file fail.
+run_static() { code_quality; }
+
+# The full analysis of gate 2: fails when the listed sites grew since the last
+# green check-deep.
+run_quality_full() {
+    local since="${CODE_QUALITY_SINCE:-}"
+    if [ -z "$since" ] && [ -f "$QUALITY_GREEN" ]; then
+        since="$(< "$QUALITY_GREEN")"
+    fi
+    code_quality --gate2 ${since:+--since "$since"}
+}
+
+# record_quality_green: after a green check-deep.  A tree without a commit has
+# nothing to compare with later.
+record_quality_green() {
+    local head
+    head="$(git -C "$SCRIPT_DIR" rev-parse --verify HEAD)" || {
+        echo "check-deep: no commit to record as the last green one" >&2
+        return 0
+    }
+    echo "$head" > "$QUALITY_GREEN"
+}
+
+# ---------------------------------------------------------------------------
 # Packaging
 #
 # CPack builds the packages from the metadata in CMakeLists.txt.  Nothing
@@ -1106,7 +1155,7 @@ path_matches() {
 # non-code: no suites.  Anything else, or no way to tell: all of QA 1.
 qa1_gates() {
     local paths p code=0 packaged=0
-    QA1_GATES="unit pty functional package lintian consumer"
+    QA1_GATES="static unit pty functional package lintian consumer"
     paths="$(changed_paths)" || {
         echo "check: no mainline to diff against ($MAINLINE_REFS); running all of QA 1" >&2
         return 0
@@ -1117,7 +1166,7 @@ qa1_gates() {
         if path_matches "$p" "$PACKAGED_NON_CODE_PATHS"; then packaged=1; fi
     done <<< "$paths"
     [ "$code" -eq 0 ] || return 0
-    echo "no code changed: suites skipped: unit pty functional consumer"
+    echo "no code changed: suites skipped: static unit pty functional consumer"
     QA1_GATES=""
     if [ "$packaged" -eq 1 ]; then
         QA1_GATES="package lintian"
@@ -1128,6 +1177,8 @@ qa1_gates() {
 # run_step <name>: one gate; its output is the step's.
 run_step() {
     case "$1" in
+        static)     run_static ;;
+        code-quality) run_quality_full ;;
         unit)       run_unit ;;
         pty)        run_pty ;;
         functional) run_functional ;;
@@ -1176,6 +1227,12 @@ gate_summary() {
     done
 }
 
+# quality_failures <step> <log>: the FAIL lines of the code quality tool, in
+# the shape of the list of failed tests.
+quality_failures() {
+    sed -n "s/^FAIL /FAIL $1 code-quality -: /p" "$2"
+}
+
 # run_gates <names>: the gates one after the other, each shown whole and kept
 # in its log, and a summary.  Sets GATES_FAILED to the number of failed gates.
 run_gates() {
@@ -1195,6 +1252,9 @@ run_gates() {
         : > "$FAILED_LIST"
         run_step "$g" 2>&1 | tee "$logdir/$g.log" || rc=$?
         cat "$FAILED_LIST" >> "$FAILED_ALL"
+        case "$g" in
+            static|code-quality) quality_failures "$g" "$logdir/$g.log" >> "$FAILED_ALL" ;;
+        esac
         gate_verdict "$g" "$rc"
     done
     gate_summary "$gates"
@@ -1221,11 +1281,11 @@ package_lane() {
     fi
 }
 
-# run_gate1: all of QA 1.  The suites of unit, pty and functional go through
+# run_gate1: all of QA 1.  The static step runs first, alone.  The suites of unit, pty and functional go through
 # one queue; package, lintian and consumer are a lane beside it, counted as one
 # of the cores (with one core it runs after the queue).
 run_gate1() {
-    local logdir="$BUILD_DIR/_logs" gates="unit pty functional package lintian consumer"
+    local logdir="$BUILD_DIR/_logs" gates="static unit pty functional package lintian consumer"
     local g verb rc n name built=0 lane="" all_jobs="$JOBS"
     local -A RESULT=() names=()
     local items=()
@@ -1237,10 +1297,15 @@ run_gate1() {
         rm -f "${logdir:?}/${g:?}.log" "${logdir:?}/${g:?}.log.rc"
     done
     test_tree
+    echo "step 1/7: static"
+    rc=0
+    run_static 2>&1 | tee "$logdir/static.log" || rc=$?
+    quality_failures static "$logdir/static.log" >> "$FAILED_ALL"
+    gate_verdict static "$rc"
     # The three suite steps start together.
-    echo "step 1/6: unit"
-    echo "step 2/6: pty"
-    echo "step 3/6: functional"
+    echo "step 2/7: unit"
+    echo "step 3/7: pty"
+    echo "step 4/7: functional"
     for verb in test pty functional; do res_begin "$verb"; done
     if build_tests > "$logdir/build-tests.log" 2>&1; then built=1; fi
     cat "$logdir/build-tests.log"
@@ -1284,10 +1349,10 @@ run_gate1() {
     done
     cat "$FAILED_LIST" >> "$FAILED_ALL"
     if [ -n "$lane" ]; then wait "$lane"; else package_lane; fi
-    n=3
+    n=4
     for g in package lintian consumer; do
         n=$((n + 1))
-        echo "step $n/6: $g"
+        echo "step $n/7: $g"
         rc=1
         [ ! -f "$logdir/$g.log" ] || cat "$logdir/$g.log"
         [ ! -f "$logdir/$g.log.rc" ] || rc="$(< "$logdir/$g.log.rc")"
@@ -1296,7 +1361,7 @@ run_gate1() {
     gate_summary "$gates"
 }
 
-# check is QA 1: unit, pty, functional and the package checks, the suites on
+# check is QA 1: static, unit, pty, functional and the package checks, the suites on
 # a build without sanitizers; never valgrind, sanitizers or coverage.
 run_check() {
     mkdir -p "$BUILD_DIR"
@@ -1306,7 +1371,7 @@ run_check() {
         # exported into the suites, and manage.sh runs itself in them.
         QA1_PLAIN=1
         case "$QA1_GATES" in
-            unit*) run_gate1 ;;
+            static*) run_gate1 ;;
             *) run_gates "$QA1_GATES" ;;
         esac
         QA1_PLAIN=""
@@ -1318,15 +1383,17 @@ run_check() {
     echo "All gates passed."
 }
 
-# check-deep is QA 2: the sanitizer build's suites, valgrind and coverage.
+# check-deep is QA 2: the full code quality analysis, the sanitizer build's
+# suites, valgrind and coverage.
 run_check_deep() {
     mkdir -p "$BUILD_DIR"
-    run_gates "unit pty functional valgrind coverage"
+    run_gates "code-quality unit pty functional valgrind coverage"
     grep -h '^Line coverage' "$BUILD_DIR/_logs/coverage.log" || echo "  (no coverage figure found in the log)"
     if [ "$GATES_FAILED" -ne 0 ]; then
         echo "$GATES_FAILED gate(s) failed."
         return 1
     fi
+    record_quality_green
     echo "All gates passed."
 }
 
@@ -1465,6 +1532,7 @@ case "$cmd" in
     functional) timed functional; run_functional "$@" ;;
     coverage)  timed coverage; run_coverage ;;
     valgrind)  timed valgrind; run_valgrind ;;
+    static)    timed static; run_static ;;
     consumer)  timed consumer; run_consumer ;;
     check)     timed check; run_check ;;
     check-deep) timed check-deep; run_check_deep ;;

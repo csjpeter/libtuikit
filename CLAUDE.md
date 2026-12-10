@@ -21,8 +21,9 @@ read, never changed; a fault found in them is reported to the human.
 ./manage.sh test       # unit tests (ASAN + UBSan) — run most often
 ./manage.sh pty        # PTY tests (ASAN + UBSan)
 ./manage.sh functional # manage.sh itself on a copy of the tree (packaging), with mocks
-./manage.sh check      # QA 1: unit, pty, functional, package, lintian, consumer (no valgrind/sanitizer/coverage; docs-only diff skips the suites)
-./manage.sh check-deep # QA 2: sanitizer-build tests, valgrind, coverage; results in build/result/
+./manage.sh static     # devboard-cli code-quality, ratchet against code-quality.allow (docs/code-quality.md)
+./manage.sh check      # QA 1: static, unit, pty, functional, package, lintian, consumer (no valgrind/sanitizer/coverage; docs-only diff skips the suites)
+./manage.sh check-deep # QA 2: code-quality full analysis, sanitizer-build tests, valgrind, coverage; results in build/result/
 ./manage.sh test test-decoder 'test-decoder:test_paste*'   # suites or tests by NAME; --list prints every name
 build/tests/unit/bin/test-decoder <substring>   # one test
 ```
@@ -54,6 +55,7 @@ descriptors; everything else is pure and renders into a `tui_buf`.
   `CMakeLists.txt`); `check_api.sh` fails otherwise, and on any groff warning.
 - **The width table is generated**, never edited: `cmake --build <dir>
   --target regen-width`. `test-text` compares it with the running glibc.
+- **Code measures are held by `devboard-cli code-quality`**: `code-quality.allow` only shrinks, is never edited to let a finding through, and no finding is waived; what you touch is brought under the measures.
 - The library never prints. Errors are return values with `errno`.
 - **Every line of `src/` is run by a test** (the per-file figures of `./manage.sh coverage` show what is
   not; thresholds are the devboard's). Failure paths are reached through `tests/common/faults.c`:

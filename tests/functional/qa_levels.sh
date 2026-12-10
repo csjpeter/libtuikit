@@ -54,6 +54,23 @@ for t in cmake valgrind lcov genhtml lintian; do
 echo "$t \$*" >> "$FIX/calls"
 MOCK
 done
+# The code quality tool: logs its call; MOCK_QUALITY_FAIL makes it find a site.
+cat > "$FIX/bin/devboard-cli" <<MOCK
+#!/usr/bin/env bash
+echo "devboard-cli \$*" >> "$FIX/calls"
+MOCK
+cat >> "$FIX/bin/devboard-cli" <<'MOCK'
+if [ -n "${MOCK_QUALITY_FAIL:-}" ]; then
+    echo "FAIL src/a.c:1: [params] the function f has 5 parameters"
+    echo "static: 3 checks, 1 failed"
+    exit 1
+fi
+echo "static: 3 checks, 0 failed"
+MOCK
+# coverage reads the line rate from lcov --summary.
+cat >> "$FIX/bin/lcov" <<'MOCK'
+case "$1" in --summary) echo "  lines.......: 100.0% (10 of 10 lines)" ;; esac
+MOCK
 cat > "$FIX/bin/pkg-config" <<'MOCK'
 #!/usr/bin/env bash
 exit 0
@@ -84,7 +101,7 @@ chmod +x "$FIX/bin/"*
 export PATH="$FIX/bin:$PATH"
 export WORKSPACE_LIBS=system
 # This test runs inside check; the switches of the outer run are not ours.
-unset QA1_PLAIN SANITIZE
+unset QA1_PLAIN SANITIZE CODE_QUALITY_SINCE
 M="$FIX/tree/manage.sh"
 cd "$FIX/tree"
 
@@ -109,7 +126,8 @@ echo more >> docs/a.txt; echo "# x" > NOTES.md
 fresh
 rc=0; "$M" check > "$FIX/o.log" 2>&1 || rc=$?
 [ "$rc" -eq 0 ] && pass "exit 0" || { fail "exit $rc"; cat "$FIX/o.log" >&2; }
-grep -q '^no code changed: suites skipped: unit pty functional' "$FIX/o.log" && pass "says so" || fail "no skip line"
+grep -q '^no code changed: suites skipped: static unit pty functional' "$FIX/o.log" && pass "says so" || fail "no skip line"
+! has_call "^devboard-cli" && pass "no code quality check for docs" || fail "code quality ran"
 ! has_call "ctest run" && pass "no suite ran" || fail "a suite ran"
 ! grep -q '^step ' "$FIX/o.log" && pass "no step line when nothing runs" || fail "step line for skipped run"
 ! has_call "do_package" && pass "no package build for docs" || fail "package built"
@@ -130,12 +148,14 @@ fresh
 rc=0; "$M" check > "$FIX/o.log" 2>&1 || rc=$?
 [ "$rc" -eq 0 ] && pass "exit 0" || { fail "exit $rc"; cat "$FIX/o.log" >&2; }
 ! grep -q '^no code changed' "$FIX/o.log" && pass "not skipped" || fail "skipped"
-[ "$(grep '^step ' "$FIX/o.log")" = "step 1/6: unit
-step 2/6: pty
-step 3/6: functional
-step 4/6: package
-step 5/6: lintian
-step 6/6: consumer" ] && pass "check: step N/M: NAME lines" || fail "step lines: $(grep '^step ' "$FIX/o.log")"
+[ "$(grep '^step ' "$FIX/o.log")" = "step 1/7: static
+step 2/7: unit
+step 3/7: pty
+step 4/7: functional
+step 5/7: package
+step 6/7: lintian
+step 7/7: consumer" ] && pass "check: step N/M: NAME lines" || fail "step lines: $(grep '^step ' "$FIX/o.log")"
+has_call "^devboard-cli code-quality $FIX/tree\$" && pass "check runs the ratchet on this tree" || fail "no ratchet call: $(calls)"
 [ "$(grep -c '^ctest run' "$FIX/calls")" -eq 3 ] && pass "unit, pty and functional ran" || fail "ctest runs: $(grep -c '^ctest run' "$FIX/calls")"
 has_call "do_package" && has_call "run_lintian" && has_call "run_consumer" && pass "package checks ran" || fail "package checks missing"
 ! has_call "TUIKIT_TEST_WRAPPER=valgrind" && pass "valgrind never started" || fail "valgrind started"
@@ -157,14 +177,37 @@ sed -i 's/^echo "1: Assertions run:   5"; echo "1: Assertions failed:0"$/[ -z "$
 rc=0; MOCK_FAIL=1 "$M" check > "$FIX/o.log" 2>&1 || rc=$?
 [ "$rc" -ne 0 ] && grep -q 'gate(s) failed' "$FIX/o.log" && pass "non-zero, reported" || fail "failure hidden"
 
+echo "--- check: a code quality finding fails check and is listed"
+rc=0; MOCK_QUALITY_FAIL=1 "$M" check > "$FIX/o.log" 2>&1 || rc=$?
+[ "$rc" -ne 0 ] && grep -q '^static     FAIL' "$FIX/o.log" && pass "static is red" || fail "finding not fatal"
+grep -q '^  FAIL static code-quality -: src/a.c:1: \[params\]' "$FIX/o.log" && pass "the site is in the summary" || fail "site not listed"
+
+echo "--- static: the verb alone"
+fresh
+rc=0; "$M" static > "$FIX/o.log" 2>&1 || rc=$?
+[ "$rc" -eq 0 ] && has_call "^devboard-cli code-quality $FIX/tree\$" && pass "static runs the tool" || fail "static: exit $rc"
+rc=0; MOCK_QUALITY_FAIL=1 "$M" static > "$FIX/o.log" 2>&1 || rc=$?
+[ "$rc" -ne 0 ] && pass "static fails with the tool" || fail "static hid a finding"
+
+echo "--- static: without the tool nothing is skipped"
+mkdir -p "$FIX/min"
+for t in bash env dirname date git nproc mkdir; do ln -s "$(command -v "$t")" "$FIX/min/$t"; done
+rc=0; PATH="$FIX/min" "$M" static > "$FIX/o.log" 2>&1 || rc=$?
+[ "$rc" -ne 0 ] && grep -q 'devboard-cli is not installed' "$FIX/o.log" && pass "fails and says why" || { fail "exit $rc"; cat "$FIX/o.log" >&2; }
+
 echo "--- check-deep: sanitizer tests, valgrind and coverage"
 fresh
 rc=0; "$M" check-deep > "$FIX/o.log" 2>&1 || rc=$?
-[ "$(grep '^step ' "$FIX/o.log")" = "step 1/5: unit
-step 2/5: pty
-step 3/5: functional
-step 4/5: valgrind
-step 5/5: coverage" ] && pass "check-deep: step N/M: NAME lines" || fail "step lines: $(grep '^step ' "$FIX/o.log")"
+[ "$rc" -eq 0 ] && pass "exit 0" || { fail "exit $rc"; cat "$FIX/o.log" >&2; }
+[ "$(grep '^step ' "$FIX/o.log")" = "step 1/6: code-quality
+step 2/6: unit
+step 3/6: pty
+step 4/6: functional
+step 5/6: valgrind
+step 6/6: coverage" ] && pass "check-deep: step N/M: NAME lines" || fail "step lines: $(grep '^step ' "$FIX/o.log")"
+has_call "^devboard-cli code-quality --gate2 $FIX/tree\$" && pass "first check-deep: full analysis, nothing to compare" || fail "no gate2 call: $(calls)"
+green="$("${G[@]}" rev-parse HEAD)"
+[ "$(cat build/code-quality.green)" = "$green" ] && pass "a green check-deep is recorded" || fail "no record"
 has_call "TUIKIT_TEST_WRAPPER=valgrind" && pass "valgrind started" || fail "no valgrind"
 has_call "^lcov" && pass "coverage measured" || fail "no lcov"
 has_call 'TUIKIT_ENABLE_ASAN=ON' && pass "sanitizer build" || fail "no sanitizer build"
@@ -178,6 +221,17 @@ echo "--- check-deep runs everything even with no changed path"
 fresh
 "$M" check-deep > "$FIX/o.log" 2>&1 || true
 has_call "TUIKIT_TEST_WRAPPER=valgrind" && pass "check-deep never skips" || fail "check-deep skipped"
+
+echo "--- check-deep compares with the last green one; a red one records nothing"
+"${G[@]}" commit -q --allow-empty -m later
+fresh
+rc=0; MOCK_QUALITY_FAIL=1 "$M" check-deep > "$FIX/o.log" 2>&1 || rc=$?
+[ "$rc" -ne 0 ] && grep -q '^code-quality FAIL' "$FIX/o.log" && pass "a grown list fails check-deep" || fail "finding not fatal"
+has_call "^devboard-cli code-quality --gate2 --since $green $FIX/tree\$" && pass "since the last green" || fail "calls: $(calls)"
+[ "$(cat build/code-quality.green)" = "$green" ] && pass "the record stays" || fail "red run recorded"
+fresh
+CODE_QUALITY_SINCE=main "$M" check-deep > "$FIX/o.log" 2>&1 || true
+has_call "^devboard-cli code-quality --gate2 --since main " && pass "CODE_QUALITY_SINCE overrides" || fail "calls: $(calls)"
 
 echo "$run checks, $failed failed"
 [ "$failed" -eq 0 ]
