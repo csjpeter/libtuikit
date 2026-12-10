@@ -138,6 +138,11 @@ cat > "$FIX/bin/genhtml" <<'MOCK'
 #!/usr/bin/env bash
 exit 0
 MOCK
+# The code quality step of check (qa_levels.sh tests it).
+cat > "$FIX/bin/devboard-cli" <<'MOCK'
+#!/usr/bin/env bash
+echo "static: 3 checks, 0 failed"
+MOCK
 chmod +x "$FIX/bin/"*
 export PATH="$FIX/bin:$PATH"
 export WORKSPACE_LIBS=system

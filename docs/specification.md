@@ -1304,6 +1304,9 @@ manage.sh, CMakeLists.txt, README.md, CLAUDE.md, LICENSE
 
 Per `policies/testing-model.md`:
 
+- **static** (`./manage.sh static`, the first step of `check`): the code
+  measures, held by `devboard-cli code-quality` against `code-quality.allow`;
+  `check-deep` runs its full analysis (`docs/code-quality.md`).
 - **unit** (`./manage.sh test`): every pure module in-process. Rendering is
   checked twice, independently: the exact bytes against sequences written
   out from xterm's documentation, and the bytes fed through `pty_feed()`

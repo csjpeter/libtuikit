@@ -34,6 +34,10 @@ licence is not GPL-3.0-only compatible.
 
 A change that is not covered by a test which can fail is not finished.
 
+`check` also holds the code measures (`./manage.sh static`) with
+`devboard-cli code-quality`; see [docs/code-quality.md](docs/code-quality.md).
+Without that tool the step fails.
+
 ## How the tests run
 
 `manage.sh` runs the suites of every test step through one work queue with
