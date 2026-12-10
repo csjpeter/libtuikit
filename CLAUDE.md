@@ -64,7 +64,7 @@ descriptors; everything else is pure and renders into a `tui_buf`.
   email-cli's and tg-cli's terminal tests over; a change that breaks one
   takes a capability away from them.
 - Tests wait with `tests/common/wait.h` only (`check-waits` fails on a sleep or a counted loop elsewhere);
-  a section that measures time starts with `wait_for_quiet_machine()`.
+  a section that measures time starts with `wait_for_quiet_machine()`. Terminal output is read with `tpair_drain()` or `tpair_read_until()`, never until silence. `manage.sh` kills a queued item that is silent past its idle limit (`item_idle`; a longer value has its reason there).
 - Source, comments and documentation are in English. C11, libc only.
 - **The owner's private domain is in no file** (`policies/private-names-model.md`;
   `check-private-names` fails on it). Packaging contact is the commit identity.

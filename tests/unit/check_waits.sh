@@ -9,6 +9,8 @@
 # beside it, each with its reason:
 #   functional/cap_common.h  cap_wait_for: the capability tests share no code
 #   common/faults.c          the delay of the opendir stub, a fault on demand
+# functional/result.sh holds mock suites that hang or tick on purpose; their
+# lengths are variables, and no test waits for them to end.
 #
 # It first shows that it can fail: a planted usleep and a planted counted
 # loop in a scratch tree are both found.

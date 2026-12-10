@@ -121,24 +121,22 @@ static inline int tpair_read_until(TPair *p, const char *needle, char *buf,
     }
 }
 
-/* Reads whatever the terminal has received within @p quiet_ms of silence. */
-static inline size_t tpair_read_all(TPair *p, char *buf, size_t size, int quiet_ms) {
-    size_t len = 0;
-    for (;;) {
-        struct pollfd pfd = { .fd = p->master, .events = POLLIN, .revents = 0 };
-        int r = poll(&pfd, 1, quiet_ms);
-        if (r < 0 && errno == EINTR) continue;
-        if (r <= 0 || !(pfd.revents & POLLIN)) break;
-        char tmp[512];
-        ssize_t n = read(p->master, tmp, sizeof(tmp));
-        if (n <= 0) break;
-        size_t take = (size_t)n;
-        if (len + take + 1 > size) take = size - len - 1;
-        memcpy(buf + len, tmp, take);
-        len += take;
-    }
+/* Everything written to the terminal so far, without waiting for silence:
+ * writes a mark of its own behind it and reads until the mark.  The kernel
+ * keeps the order, so what is before the mark is complete.  Call it when the
+ * writer has returned, stopped or exited.  The length put into @p buf
+ * (NUL-terminated, truncated to @p size), -1 when the mark never came. */
+static inline int tpair_drain(TPair *p, char *buf, size_t size) {
+    static const char mark[] = "\x02<drained>\x03";
+    char all[16384];
+    buf[0] = '\0';
+    if (write(p->slave, mark, sizeof(mark) - 1) != (ssize_t)(sizeof(mark) - 1)) return -1;
+    if (tpair_read_until(p, mark, all, sizeof(all), 5000) != 0) return -1;
+    size_t len = (size_t)(strstr(all, mark) - all);
+    if (len + 1 > size) len = size - 1;
+    memcpy(buf, all, len);
     buf[len] = '\0';
-    return len;
+    return (int)len;
 }
 
 #endif /* TUIKIT_TTY_FIXTURE_H */

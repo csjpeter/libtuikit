@@ -107,6 +107,10 @@ suite, writes its output into its own file and appends it, whole, to
 build/_logs/collect-*.log under a lock; the result is the one of a serial run
 (TUIKIT_TEST_WORKERS=1).  Nothing here needs the devboard.
 
+Every item is watched for silence: one that prints nothing for 30 s (longer for the
+package builds and the timing suites, see item_idle) is killed, with a line that
+names it and the limit.
+
 One suite, or one test of a suite (NAME: a suite, SUITE:TEST, a test, or a glob):
   ./manage.sh test test-decoder
   ./manage.sh test 'test-decoder:test_paste*'
@@ -361,6 +365,74 @@ suite_log() {
     echo "${log//\/\//\/}"
 }
 
+# A child process is waited for by silence, not by the clock
+# (policies/testing-model.md): every byte restarts the idle limit; the ceiling
+# stands above the largest ctest TIMEOUT; after the child is gone, or after a
+# TERM, what is left gets the grace and then KILL.
+ITEM_IDLE_S=30
+ITEM_CEILING_S=1000
+ITEM_GRACE_S=2
+
+# item_idle <test name>: the idle limit of one item, longer only with a reason.
+item_idle() {
+    case "${1#*.}" in
+        # A package or library build whose output goes into a log of the
+        # script's own: nothing is printed until the build has ended.
+        package-output|package-refused|package-tag|workspace-libs) echo 300 ;;
+        # wait_for_quiet_machine() is silent for up to 100 s.
+        test-term|test-tty|test-lineedit) echo 130 ;;
+        # Renders every man page before it says anything.
+        check-api) echo 120 ;;
+        *) echo "$ITEM_IDLE_S" ;;
+    esac
+}
+
+# group_left <pgid>: gives the group the grace to end, then kills it.
+group_left() {
+    local until=$(( SECONDS + ITEM_GRACE_S ))
+    while kill -0 -- "-$1" 2>/dev/null && [ "$SECONDS" -lt "$until" ]; do sleep 0.1; done
+    if kill -0 -- "-$1" 2>/dev/null; then kill -KILL -- "-$1"; fi
+}
+
+# run_watched <name> <idle s> <ceiling s> <log> <command...>
+# The command in a session of its own, its output in <log>.  Its exit status;
+# 124 when it was killed for silence or at the ceiling, which the log says.
+# env: a background command of a script would ignore SIGINT and SIGQUIT.
+run_watched() {
+    local name="$1" idle="$2" ceiling="$3" log="$4" pid size seen=0 t0=$SECONDS last=$SECONDS why="" rc=0
+    shift 4
+    : > "$log"
+    setsid env --default-signal=INT,QUIT "$@" >> "$log" 2>&1 &
+    pid=$!
+    trap 'kill -TERM -- "-$pid"; exit 130' INT TERM
+    while kill -0 "$pid" 2>/dev/null; do
+        sleep 0.2
+        size="$(wc -c < "$log")"
+        if [ "$size" != "$seen" ]; then seen="$size"; last=$SECONDS; fi
+        if [ $(( SECONDS - last )) -ge "$idle" ]; then
+            why="printed nothing for $idle s (idle limit)"
+        elif [ $(( SECONDS - t0 )) -ge "$ceiling" ]; then
+            why="still runs after $ceiling s (ceiling)"
+        else
+            continue
+        fi
+        # It may have ended since the check above: then nothing is killed.
+        kill -TERM -- "-$pid" 2>/dev/null || why=""
+        break
+    done
+    [ -z "$why" ] || group_left "$pid"
+    wait "$pid" || rc=$?
+    if [ -n "$why" ]; then
+        echo "FAIL: ***Timeout: $name $why; killed" >> "$log"
+        rc=124
+    elif kill -0 -- "-$pid" 2>/dev/null; then
+        echo "note: $name ended and left processes behind; not waited for" | tee -a "$log" >&2
+        group_left "$pid"
+    fi
+    trap - INT TERM
+    return "$rc"
+}
+
 # run_item <item dir> <build dir> <prefix> <test name>
 # One item of the queue, run by a worker: ctest on the one test, its whole
 # output in the worker's own file <log>, then the file is appended to the
@@ -369,17 +441,21 @@ suite_log() {
 # A build inside the item uses the item's share of the cores (ITEM_JOBS); a
 # named run hands the chosen tests of a suite over in <item dir>/only.<name>.
 run_item() {
-    local idir="$1" dir="$2" prefix="$3" name="$4" log t0 crc=0 only=""
+    local idir="$1" dir="$2" prefix="$3" name="$4" log t0 crc=0 only="" idle
     log="$(suite_log "$prefix" "$name")"
     t0="$(date +%s)"
     mkdir -p "$(dirname "$log")"
     [ ! -f "$idir/only.$name" ] || only="$(< "$idir/only.$name")"
+    idle="$(item_idle "$name")"
+    [ "$idle" -ge "${ITEM_IDLE_MIN:-0}" ] || idle="$ITEM_IDLE_MIN"
     TUIKIT_TEST_ONLY="$only" TUIKIT_TEST_WORKERS="$ITEM_JOBS" CMAKE_BUILD_PARALLEL_LEVEL="$ITEM_JOBS" \
-        ctest --test-dir "$dir" -R "^${name//./\\.}\$" -V --no-tests=error > "$log" 2>&1 || crc=$?
+        run_watched "$name" "$idle" "$ITEM_CEILING_S" "$log" \
+        ctest --test-dir "$dir" -R "^${name//./\\.}\$" -V --no-tests=error || crc=$?
     echo "$crc $(( $(date +%s) - t0 ))" > "$log.rec"
     flock "$idir/lock" sh -c 'cat "$1" >> "$2"; cat "$1"' _ "$log" "$idir/collect.log"
 }
-export -f run_item suite_log
+export -f run_item suite_log item_idle group_left run_watched
+export ITEM_IDLE_S ITEM_CEILING_S ITEM_GRACE_S
 
 # list_names <build dir> <label regex>: the tests of the label, one per line.
 list_names() {
@@ -673,7 +749,8 @@ run_valgrind() {
     fi
     # Valgrind does not emulate SIGTSTP stops (measured); the one test that
     # needs a real stop says so and is checked by the other runs.
-    TUIKIT_TEST_UNDER_VALGRIND=1 run_suites "" "$BUILD_DIR_VALGRIND" '^unit$' || rc=1
+    # Valgrind makes a single test many times slower: a longer silence.
+    ITEM_IDLE_MIN=120 TUIKIT_TEST_UNDER_VALGRIND=1 run_suites "" "$BUILD_DIR_VALGRIND" '^unit$' || rc=1
     res_end "$rc"
     return "$rc"
 }

@@ -62,7 +62,7 @@ static void test_open_close_bytes_and_mode(void) {
     tui_term *t = open_on(&p, 0, 0);
     ASSERT(t != NULL, "open");
     char out[256];
-    tpair_read_all(&p, out, sizeof(out), 50);
+    ASSERT(tpair_drain(&p, out, sizeof(out)) >= 0, "terminal drained");
     ASSERT_BYTES(out, strlen(out), ENTER_DEFAULT, "enter: alternate screen, hide cursor, no wrap");
     tcgetattr(p.slave, &during);
     ASSERT_EQ_INT(during.c_lflag & (ICANON | ECHO | ISIG | IEXTEN), 0, "raw lflag");
@@ -70,7 +70,7 @@ static void test_open_close_bytes_and_mode(void) {
     ASSERT_EQ_INT(tui_term_fd(t), p.slave, "tui_term_fd");
 
     ASSERT_EQ_INT(tui_term_close(t), 0, "close");
-    tpair_read_all(&p, out, sizeof(out), 50);
+    ASSERT(tpair_drain(&p, out, sizeof(out)) >= 0, "terminal drained");
     ASSERT_BYTES(out, strlen(out), LEAVE_DEFAULT, "leave: reset, wrap, cursor, main screen");
     tcgetattr(p.slave, &after);
     ASSERT(same_mode(&before, &after), "mode restored exactly");
@@ -89,10 +89,10 @@ static void test_flags_select_sequences(void) {
     tui_term *t = tui_term_open(&o);
     ASSERT(t != NULL, "open");
     char out[256];
-    tpair_read_all(&p, out, sizeof(out), 50);
+    ASSERT(tpair_drain(&p, out, sizeof(out)) >= 0, "terminal drained");
     ASSERT_BYTES(out, strlen(out), "\033[?2004h", "only bracketed paste");
     tui_term_close(t);
-    tpair_read_all(&p, out, sizeof(out), 50);
+    ASSERT(tpair_drain(&p, out, sizeof(out)) >= 0, "terminal drained");
     ASSERT_BYTES(out, strlen(out), "\033[0m\033[?2004l", "only its inverse");
 
     o.flags = TUI_TERM_KEEP_ISIG | TUI_TERM_KEEP_IXON;
@@ -161,14 +161,14 @@ static void test_write_and_flush(void) {
     tui_term *t = open_on(&p, TUI_TERM_NO_SIGNALS, 0);
     ASSERT(t != NULL, "open");
     char out[256];
-    tpair_read_all(&p, out, sizeof(out), 50);
+    ASSERT(tpair_drain(&p, out, sizeof(out)) >= 0, "terminal drained");
     ASSERT_EQ_INT(tui_term_write(t, "abc", 3), 0, "write");
     tui_buf b;
     tui_buf_init(&b);
     tui_buf_puts(&b, "\033[2;3Hxy");
     ASSERT_EQ_INT(tui_term_flush_buf(t, &b), 0, "flush");
     ASSERT_EQ_INT(b.len, 0, "buffer emptied");
-    tpair_read_all(&p, out, sizeof(out), 50);
+    ASSERT(tpair_drain(&p, out, sizeof(out)) >= 0, "terminal drained");
     ASSERT_BYTES(out, strlen(out), "abc\033[2;3Hxy", "written bytes, unchanged");
     ASSERT_EQ_INT(tui_term_write(NULL, "x", 1), -1, "write NULL session");
     ASSERT_EQ_INT(tui_term_write(t, NULL, 1), -1, "write NULL bytes");
@@ -186,6 +186,7 @@ static void test_wait_keys_and_timeout(void) {
     tui_event ev;
     char name[64];
 
+    ASSERT(wait_for_quiet_machine("the wait timeout") == 0, "a quiet machine");
     int64_t t0 = test_now_ms();
     ASSERT_EQ_INT(tui_term_wait(t, 60, NULL, 0, &ev), 0, "timeout with no input");
     ASSERT(test_now_ms() - t0 >= 55, "waited the timeout");
@@ -200,6 +201,7 @@ static void test_wait_keys_and_timeout(void) {
     ASSERT(TUI_EV_IS_CTRL(&ev, 's'), "Ctrl+S reaches the program (issue-manager BUG-208)");
 
     /* A lone ESC: after the ESC delay, not before, not never. */
+    ASSERT(wait_for_quiet_machine("the default ESC delay") == 0, "a quiet machine");
     tpair_type(&p, "\x1b");
     t0 = test_now_ms();
     ASSERT_EQ_INT(tui_term_wait(t, -1, NULL, 0, &ev), 1, "Esc");
@@ -226,6 +228,7 @@ static void test_wait_keys_and_timeout(void) {
     /* An unfinished sequence that never completes is dropped after the
      * delay, and the wait goes on to its own timeout. */
     tpair_type(&p, "\x1b[1;");
+    ASSERT(wait_for_quiet_machine("the dropped sequence") == 0, "a quiet machine");
     t0 = test_now_ms();
     ASSERT_EQ_INT(tui_term_wait(t, 300, NULL, 0, &ev), 0, "dropped, then the timeout");
     ASSERT(test_now_ms() - t0 >= 290, "waited the whole timeout");
@@ -246,6 +249,7 @@ static void test_custom_esc_delay(void) {
     tui_term *t = open_on(&p, 0, 25);
     ASSERT(t != NULL, "open");
     tui_event ev;
+    ASSERT(wait_for_quiet_machine("the configured ESC delay") == 0, "a quiet machine");
     tpair_type(&p, "\x1b");
     int64_t t0 = test_now_ms();
     ASSERT_EQ_INT(tui_term_wait(t, -1, NULL, 0, &ev), 1, "Esc");
@@ -395,6 +399,7 @@ static void test_hangup(void) {
     ASSERT(t != NULL, "open");
     tpair_close_master(&p);
     tui_event ev;
+    ASSERT(wait_for_quiet_machine("the hang-up") == 0, "a quiet machine");
     int64_t t0 = test_now_ms();
     ASSERT_EQ_INT(tui_term_wait(t, 2000, NULL, 0, &ev), 1, "hang-up reported");
     ASSERT_EQ_INT(ev.type, TUI_EV_HANGUP, "type");
@@ -413,19 +418,19 @@ static void test_suspend_resume(void) {
     tui_term *t = open_on(&p, 0, 0);
     ASSERT(t != NULL, "open");
     char out[256];
-    tpair_read_all(&p, out, sizeof(out), 50);
+    ASSERT(tpair_drain(&p, out, sizeof(out)) >= 0, "terminal drained");
 
     ASSERT_EQ_INT(tui_term_suspend(t), 0, "suspend");
-    tpair_read_all(&p, out, sizeof(out), 50);
+    ASSERT(tpair_drain(&p, out, sizeof(out)) >= 0, "terminal drained");
     ASSERT_BYTES(out, strlen(out), LEAVE_DEFAULT, "suspend leaves the screen");
     tcgetattr(p.slave, &m);
     ASSERT(same_mode(&before, &m), "suspended: original mode");
     ASSERT_EQ_INT(tui_term_suspend(t), 0, "suspend twice");
-    tpair_read_all(&p, out, sizeof(out), 50);
+    ASSERT(tpair_drain(&p, out, sizeof(out)) >= 0, "terminal drained");
     ASSERT_EQ_INT(strlen(out), 0, "second suspend writes nothing");
 
     ASSERT_EQ_INT(tui_term_resume(t), 0, "resume");
-    tpair_read_all(&p, out, sizeof(out), 50);
+    ASSERT(tpair_drain(&p, out, sizeof(out)) >= 0, "terminal drained");
     ASSERT_BYTES(out, strlen(out), ENTER_DEFAULT, "resume enters again");
     tcgetattr(p.slave, &m);
     ASSERT_EQ_INT(m.c_lflag & ICANON, 0, "raw again");
@@ -436,9 +441,9 @@ static void test_suspend_resume(void) {
 
     /* Closing a suspended session leaves the terminal as it is. */
     ASSERT_EQ_INT(tui_term_suspend(t), 0, "suspend");
-    tpair_read_all(&p, out, sizeof(out), 50);
+    ASSERT(tpair_drain(&p, out, sizeof(out)) >= 0, "terminal drained");
     ASSERT_EQ_INT(tui_term_close(t), 0, "close while suspended");
-    tpair_read_all(&p, out, sizeof(out), 50);
+    ASSERT(tpair_drain(&p, out, sizeof(out)) >= 0, "terminal drained");
     ASSERT_EQ_INT(strlen(out), 0, "nothing written");
     tcgetattr(p.slave, &m);
     ASSERT(same_mode(&before, &m), "original mode");
@@ -494,7 +499,7 @@ static void check_restored_after(int sig, Ending how) {
         ASSERT(WIFEXITED(st) && WEXITSTATUS(st) == 7, what);
     }
     char out[256];
-    tpair_read_all(&p, out, sizeof(out), 50);
+    ASSERT(tpair_drain(&p, out, sizeof(out)) >= 0, "terminal drained");
     ASSERT_BYTES(out, strlen(out), ENTER_DEFAULT LEAVE_DEFAULT, "entered, then left");
     tcgetattr(p.slave, &after);
     ASSERT(same_mode(&before, &after), "terminal mode restored");
@@ -585,7 +590,7 @@ static void test_sigtstp_and_continue(void) {
              WIFEXITED(st) ? WEXITSTATUS(st) : WIFSIGNALED(st) ? WTERMSIG(st) : WSTOPSIG(st));
     ASSERT(WIFSTOPPED(st), what);
     char out[256];
-    tpair_read_all(&p, out, sizeof(out), 50);
+    ASSERT(tpair_drain(&p, out, sizeof(out)) >= 0, "terminal drained");
     ASSERT_BYTES(out, strlen(out), ENTER_DEFAULT LEAVE_DEFAULT, "screen left before stopping");
     tcgetattr(p.slave, &m);
     ASSERT(same_mode(&before, &m), "terminal usable by the shell while stopped");
@@ -593,7 +598,7 @@ static void test_sigtstp_and_continue(void) {
     waitpid(pid, &st, 0);
     ASSERT(WIFEXITED(st), "child exited");
     ASSERT_EQ_INT(WEXITSTATUS(st), 0, "raw again and a resize event after SIGCONT");
-    tpair_read_all(&p, out, sizeof(out), 50);
+    ASSERT(tpair_drain(&p, out, sizeof(out)) >= 0, "terminal drained");
     ASSERT_BYTES(out, strlen(out), ENTER_DEFAULT LEAVE_DEFAULT, "entered again, then closed");
     tpair_close(&p);
 }

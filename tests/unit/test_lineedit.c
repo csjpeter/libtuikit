@@ -339,8 +339,9 @@ static void test_run(void) {
     ASSERT_EQ_STR(buf, "aXc", "edited text");
     ASSERT_EQ_INT(le.trow, 3, "trow set");
     char out[8192];
-    size_t n = tpair_read_all(&p, out, sizeof(out), 50);
-    pty_feed(s, out, n);
+    int n = tpair_drain(&p, out, sizeof(out));
+    ASSERT(n >= 0, "terminal drained");
+    pty_feed(s, out, (size_t)n);
     /* The completion row is cleared on the way out, as in email-cli. */
     const char *const expect[] = { "", "", "  To: aXc", "", "", NULL };
     ASSERT_SCREEN_EQ(s, expect);
@@ -351,7 +352,7 @@ static void test_run(void) {
     ASSERT_EQ_INT(tui_lineedit_run(&le, p.slave, p.slave, 1, 1, NULL), 0, "Esc returns 0");
     tpair_type(&p, "\x03");
     ASSERT_EQ_INT(tui_lineedit_run(&le, p.slave, p.slave, 0, 0, ""), 0, "Ctrl-C returns 0");
-    tpair_read_all(&p, out, sizeof(out), 50);
+    ASSERT(tpair_drain(&p, out, sizeof(out)) >= 0, "terminal drained");
     ASSERT_EQ_INT(tui_lineedit_run(NULL, p.slave, p.slave, 1, 1, ""), -1, "NULL editor");
     tui_lineedit_free(&le);
     tui_tty_raw_exit(&raw);
@@ -397,7 +398,7 @@ static void test_keys_typed_ahead_survive(void) {
     ASSERT_EQ_INT(tui_tty_read_key(p.slave, &ev), 1, "the key after it");
     ASSERT(TUI_EV_IS_CHAR(&ev, 'q'), "q");
     tui_lineedit_free(&le);
-    tpair_read_all(&p, out, sizeof(out), 30);
+    ASSERT(tpair_drain(&p, out, sizeof(out)) >= 0, "terminal drained");
     tui_tty_raw_exit(&raw);
     tpair_close(&p);
 }
@@ -455,10 +456,11 @@ static void test_readline_tty(void) {
     tcgetattr(p.slave, &after);
     ASSERT(after.c_lflag & ICANON, "mode restored");
     char out[4096];
-    size_t n = tpair_read_all(&p, out, sizeof(out), 50);
+    int n = tpair_drain(&p, out, sizeof(out));
+    ASSERT(n >= 0, "terminal drained");
     PtySession *s = pty_open(40, 3);
     ASSERT(s != NULL, "emulator");
-    pty_feed(s, out, n);
+    pty_feed(s, out, (size_t)n);
     const char *const expect[] = { ">> earlier!", "", "", NULL };
     ASSERT_SCREEN_EQ(s, expect);
     int r, c;
@@ -488,7 +490,7 @@ static void test_readline_tty(void) {
     tcgetattr(p.slave, &after);
     ASSERT(after.c_lflag & ICANON, "mode restored after every ending");
     ASSERT_EQ_INT(tui_readline("> ", NULL, 4, &o), TUI_READLINE_EOF, "NULL buffer");
-    tpair_read_all(&p, out, sizeof(out), 50);
+    ASSERT(tpair_drain(&p, out, sizeof(out)) >= 0, "terminal drained");
     tpair_close_master(&p);
     ASSERT_EQ_INT(tui_readline("> ", buf, sizeof(buf), &o), TUI_READLINE_EOF, "hang-up");
     pty_close(s);
@@ -509,6 +511,7 @@ static void test_readline_sigint(void) {
     sigemptyset(&sa.sa_mask);
     sigaction(SIGINT, &sa, &old);
     g_int = 0;
+    ASSERT(wait_for_quiet_machine("the interrupted read") == 0, "a quiet machine");
     pid_t reader = getpid();
     pid_t pid = fork();
     ASSERT(pid >= 0, "fork");

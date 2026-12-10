@@ -548,22 +548,16 @@ int tui_term_wait(tui_term *t, int timeout_ms, struct pollfd *extra,
         }
 
         int64_t now = tui__now_ms();
-        int wait = -1;
-        if (deadline >= 0) wait = deadline > now ? (int)(deadline - now) : 0;
-        if (tui_decoder_pending(&t->dec)) {
-            if (t->pending_since < 0) t->pending_since = now;
-            int64_t esc_left = t->pending_since + t->esc_delay_ms - now;
-            if (esc_left <= 0) {
-                t->pending_since = -1;
-                if (tui_decoder_timeout(&t->dec, ev)) {
-                    rc = 1;
-                    break;
-                }
-                continue;
-            }
-            if (wait < 0 || esc_left < wait) wait = (int)esc_left;
-        } else {
+        if (!tui_decoder_pending(&t->dec)) t->pending_since = -1;
+        else if (t->pending_since < 0) t->pending_since = now;
+        int wait = tui__esc_wait(now, t->pending_since, t->esc_delay_ms, deadline);
+        if (wait == TUI__ESC_EXPIRED) {
             t->pending_since = -1;
+            if (tui_decoder_timeout(&t->dec, ev)) {
+                rc = 1;
+                break;
+            }
+            continue;
         }
 
         pfd[0].fd = t->in_fd;

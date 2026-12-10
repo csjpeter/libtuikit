@@ -19,7 +19,9 @@
 
 #include "tuikit/event.h"
 #include "tuikit/text.h"
+#include "internal.h"
 
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -497,4 +499,15 @@ const char *tui_event_name(const tui_event *ev, char *buf, size_t size) {
              (ev->mods & TUI_MOD_SHIFT) ? "Shift+" : "",
              base);
     return buf;
+}
+
+int tui__esc_wait(int64_t now, int64_t pending_since, int delay_ms, int64_t deadline) {
+    int64_t wait = -1;
+    if (deadline >= 0) wait = deadline > now ? deadline - now : 0;
+    if (pending_since >= 0) {
+        int64_t left = pending_since + delay_ms - now;
+        if (left <= 0) return TUI__ESC_EXPIRED;
+        if (wait < 0 || left < wait) wait = left;
+    }
+    return wait > INT_MAX ? INT_MAX : (int)wait;
 }
