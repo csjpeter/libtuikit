@@ -407,18 +407,15 @@ static int read_event(int fd, tui_decoder *d, tui_event *ev,
         if (interrupt && *interrupt) return -3;
         int64_t now = tui__now_ms();
         if (deadline >= 0 && now >= deadline) return -4;
-        int wait = 100;
-        if (tui_decoder_pending(d)) {
-            if (pending_since < 0) pending_since = now;
-            int64_t left = pending_since + TUI_ESC_DELAY_DEFAULT - now;
-            if (left <= 0) {
-                pending_since = -1;
-                if (tui_decoder_timeout(d, ev)) return 1;
-                continue;
-            }
-            if (left < wait) wait = (int)left;
+        if (!tui_decoder_pending(d)) pending_since = -1;
+        else if (pending_since < 0) pending_since = now;
+        int wait = tui__esc_wait(now, pending_since, TUI_ESC_DELAY_DEFAULT, deadline);
+        if (wait == TUI__ESC_EXPIRED) {
+            pending_since = -1;
+            if (tui_decoder_timeout(d, ev)) return 1;
+            continue;
         }
-        if (deadline >= 0 && deadline - now < wait) wait = (int)(deadline - now);
+        if (wait < 0 || wait > 100) wait = 100;
         struct pollfd pfd = { .fd = fd, .events = POLLIN, .revents = 0 };
         int r = poll(&pfd, 1, wait);
         if (r < 0) {

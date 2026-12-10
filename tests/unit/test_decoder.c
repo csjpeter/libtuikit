@@ -14,6 +14,7 @@
 
 #include "test_helpers.h"
 #include "tuikit/event.h"
+#include "../../src/internal.h"
 
 int g_tests_run = 0;
 int g_tests_failed = 0;
@@ -340,7 +341,36 @@ static void test_null_arguments(void) {
     tui_decoder_free(&d);
 }
 
+/* The wait of the three read loops, on a clock the test gives. */
+static void test_esc_wait(void) {
+    static const struct {
+        int64_t now, since;
+        int delay;
+        int64_t deadline;
+        int want;
+        const char *what;
+    } t[] = {
+        { 1000,   -1, 100,   -1, -1,               "nothing held, no deadline: no limit" },
+        { 1000,   -1, 100, 1300, 300,              "nothing held: the rest of the deadline" },
+        { 1000,   -1, 100, 1000, 0,                "the deadline is now" },
+        { 1000,   -1, 100,  900, 0,                "the deadline has passed" },
+        { 1000, 1000, 100,   -1, 100,              "just held: the whole delay" },
+        { 1099, 1000, 100,   -1, 1,                "one millisecond left" },
+        { 1100, 1000, 100,   -1, TUI__ESC_EXPIRED, "the delay is over" },
+        { 5000, 1000, 100,   -1, TUI__ESC_EXPIRED, "long over" },
+        { 1000, 1000,   0,   -1, TUI__ESC_EXPIRED, "no delay at all" },
+        { 1050, 1000, 100, 1060, 10,               "the deadline comes first" },
+        { 1050, 1000, 100, 2000, 50,               "the delay comes first" },
+        { 1100, 1000, 100, 1000, TUI__ESC_EXPIRED, "both over: the held key goes first" },
+        { 0, -1, 100, (int64_t)1 << 40, 2147483647, "a far deadline fits poll()" },
+    };
+    for (size_t i = 0; i < sizeof(t) / sizeof(t[0]); i++)
+        ASSERT_EQ_INT(tui__esc_wait(t[i].now, t[i].since, t[i].delay, t[i].deadline),
+                      t[i].want, t[i].what);
+}
+
 static const TestCase tests[] = {
+    TEST_CASE(test_esc_wait),
     TEST_CASE(test_table),
     TEST_CASE(test_event_fields),
     TEST_CASE(test_pending),

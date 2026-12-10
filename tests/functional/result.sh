@@ -64,7 +64,9 @@ MOCK
 # ctest: the suites come from MOCK_unit, MOCK_pty, MOCK_functional (names
 # separated by spaces); what a suite does is told by its name: "bad" fails
 # with a count, "crash" and "slow" die, "script" prints a checker's summary,
-# "silent" prints nothing.  While a suite runs, the result file's status is
+# "silent" prints nothing, "hang" prints one line and then nothing more,
+# "chatty" prints at every tick for longer than the idle limit, "linger" ends
+# and leaves a process behind.  While a suite runs, the result file's status is
 # recorded in $FIX/seen.
 cat > "$FIX/bin/ctest" <<MOCK
 #!/usr/bin/env bash
@@ -111,6 +113,9 @@ case "$name" in
     *slow*)   echo "1: ***Timeout"; exit 8 ;;
     *script*) echo "1: checked: 7, failed: 0"; exit 0 ;;
     *silent*) exit 0 ;;
+    *hang*)   echo "1: started"; exec sleep "$MOCK_HANG_S" ;;
+    *chatty*) for i in 1 2 3 4 5 6; do echo "1: tick $i"; sleep "$MOCK_TICK_S"; done; exit 0 ;;
+    *linger*) sleep "$MOCK_HANG_S" & echo "1: done"; exit 0 ;;
     *)        echo "1: Assertions run:   5"; echo "1: Assertions failed:0"; exit 0 ;;
 esac
 MOCK
@@ -206,7 +211,7 @@ echo "--- valgrind runs every unit suite and no other kind"
     && grep -q '^suite: alpha ' "$R/valgrind.result" && pass "unit suites only" || fail "valgrind result"
 # A PATH of its own, with the mocks and the tools manage.sh uses, but no valgrind.
 mkdir -p "$FIX/min"
-for t in bash git date mkdir rm mv sed awk grep cat dirname tee sort paste head ls tail; do
+for t in bash git date mkdir rm mv sed awk grep cat dirname tee sort paste head ls tail setsid env sleep wc; do
     ln -s "$(command -v "$t")" "$FIX/min/$t"
 done
 for t in cmake ctest lcov pkg-config; do ln -s "$FIX/bin/$t" "$FIX/min/$t"; done
@@ -284,6 +289,23 @@ has "$FIX/o.log" "alpha:test_two" && pass "--list names SUITE:TEST" || { fail "n
 rc=0; ( cd "$FIX/tree" && "$M" test 'alpha:test_two' ) > "$FIX/o.log" 2>&1 || rc=$?
 [ "$rc" -eq 0 ] && has "$FIX/o.log" "named run: 1 passed, 0 failed" && pass "SUITE:TEST runs its suite" || fail "SUITE:TEST: $rc"
 rm -f "$FIX/tree/build/tests/unit/bin/alpha"
+
+echo "--- a child is waited for by silence"
+# The default idle limit is 30 s; this copy of manage.sh has a short one.
+sed -i 's/^ITEM_IDLE_S=30$/ITEM_IDLE_S=2/' "$M"
+check "the copy has the short limit" grep -qx 'ITEM_IDLE_S=2' "$M"
+export MOCK_unit="alpha hang1 chatty1 linger1" MOCK_HANG_S=600 MOCK_TICK_S=0.5
+f="$R/test.result"
+rc=0; t0=$SECONDS; "$M" test > "$FIX/o.log" 2>&1 || rc=$?
+[ "$rc" -ne 0 ] && [ $(( SECONDS - t0 )) -lt 120 ] && pass "the silent suite is killed, not waited for" \
+    || fail "silence: exit $rc after $(( SECONDS - t0 )) s"
+grep -Eq '^suite: hang1 timeout ' "$f" && pass "it is a timeout in the result" || fail "hang1: $(grep hang1 "$f")"
+grep -q 'unit.hang1 printed nothing for 2 s (idle limit); killed' "$FIX/o.log" \
+    && pass "the log names the program and the limit" || { fail "no line"; cat "$FIX/o.log" >&2; }
+grep -Eq '^suite: chatty1 pass ' "$f" && pass "output restarts the limit" || fail "chatty1: $(grep chatty1 "$f")"
+grep -Eq '^suite: linger1 pass ' "$f" && grep -q 'unit.linger1 ended and left processes behind' "$FIX/o.log" \
+    && pass "a left-over process is named, not waited for" || fail "linger1: $(grep linger1 "$f" "$FIX/o.log")"
+cp "$SRC/manage.sh" "$M"
 
 echo "--- gate 1: one queue, every failed test in the summary"
 export MOCK_unit="alpha bad1" MOCK_pty="p1" MOCK_functional="f1"

@@ -296,8 +296,7 @@ static void masked(int *rc_out, const char *ahead, const char *typed, char *pw, 
     waitpid(typist, &st, 0);
     ASSERT(WIFEXITED(st) && WEXITSTATUS(st) == 0, "the typist saw raw mode");
     screen[0] = '\0';
-    size_t n = tpair_read_all(&p, screen, screen_size - 1, 150);
-    screen[n] = '\0';
+    ASSERT(tpair_drain(&p, screen, screen_size) >= 0, "terminal drained");
     tpair_close(&p);
 }
 
@@ -429,7 +428,28 @@ static void test_read_password_masked_not_a_tty(void) {
     close(out[0]);
 }
 
+/* The fixture's own read: all that was written, nothing, and a cut. */
+static void test_fixture_drain(void) {
+    TPair p;
+    ASSERT(tpair_open(&p, 3, 20) == 0, "openpty");
+    tui_tty_raw *raw = tui_tty_raw_enter(p.slave, 0);
+    ASSERT(raw != NULL, "raw");
+    char out[8];
+    ASSERT_EQ_INT(tpair_drain(&p, out, sizeof(out)), 0, "nothing written");
+    ASSERT_EQ_INT(write(p.slave, "abc", 3), 3, "write");
+    ASSERT_EQ_INT(tpair_drain(&p, out, sizeof(out)), 3, "all of it");
+    ASSERT_EQ_STR(out, "abc", "the bytes, without the mark");
+    ASSERT_EQ_INT(write(p.slave, "0123456789", 10), 10, "write");
+    ASSERT_EQ_INT(tpair_drain(&p, out, sizeof(out)), 7, "cut to the buffer");
+    ASSERT_EQ_STR(out, "0123456", "the first bytes");
+    tui_tty_raw_exit(&raw);
+    tpair_close_master(&p);
+    ASSERT_EQ_INT(tpair_drain(&p, out, sizeof(out)), -1, "no terminal: a failure");
+    tpair_close(&p);
+}
+
 static const TestCase tests[] = {
+    TEST_CASE(test_fixture_drain),
     TEST_CASE(test_is_tty),
     TEST_CASE(test_size_and_fallbacks),
     TEST_CASE(test_raw_enter_exit),

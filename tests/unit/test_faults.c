@@ -461,7 +461,7 @@ static void test_readline_failures(void) {
     struct termios m;
     tcgetattr(t.slave, &m);
     ASSERT(m.c_lflag & ICANON, "mode restored");
-    tpair_read_all(&t, buf, sizeof(buf), 20);
+    ASSERT(tpair_drain(&t, buf, sizeof(buf)) >= 0, "terminal drained");
     tpair_close(&t);
 
     /* The plain path, interrupted by a signal with the flag set. */
@@ -668,7 +668,7 @@ static void test_term_open_failures(void) {
     ASSERT(term != NULL, "a later open works: nothing stayed busy");
     tui_term_close(term);
     char drain[256];
-    tpair_read_all(&t, drain, sizeof(drain), 20);
+    ASSERT(tpair_drain(&t, drain, sizeof(drain)) >= 0, "terminal drained");
     tpair_close(&t);
 }
 
@@ -705,7 +705,7 @@ static void test_term_runtime_failures(void) {
     ASSERT_EQ_INT(ev.type, TUI_EV_HANGUP, "is a hang-up");
     fault_reset();
     tui_term_close(term);
-    tpair_read_all(&t, drain, sizeof(drain), 20);
+    ASSERT(tpair_drain(&t, drain, sizeof(drain)) >= 0, "terminal drained");
 
     /* More extra descriptors than the built-in array, without memory. */
     term = open_on(&t, 0);
@@ -733,7 +733,7 @@ static void test_term_runtime_failures(void) {
     fault_arm(F_TCSETATTR, 0, 1, EIO);
     ASSERT_EQ_INT(tui_term_close(term), -1, "close reports the failed mode");
     fault_reset();
-    tpair_read_all(&t, drain, sizeof(drain), 20);
+    ASSERT(tpair_drain(&t, drain, sizeof(drain)) >= 0, "terminal drained");
 
     /* Without signal handling. */
     term = open_on(&t, TUI_TERM_NO_SIGNALS);
@@ -754,7 +754,7 @@ static void test_term_runtime_failures(void) {
     ASSERT_EQ_INT(tui_term_wait(term, 1000, NULL, 0, &ev), 1, "an event");
     ASSERT_EQ_INT(ev.type, TUI_EV_HANGUP, "POLLNVAL is a hang-up");
     tui_term_close(term);
-    tpair_read_all(&t, drain, sizeof(drain), 20);
+    ASSERT(tpair_drain(&t, drain, sizeof(drain)) >= 0, "terminal drained");
     tpair_close(&t);
 }
 
@@ -777,7 +777,7 @@ static void test_term_default_options(void) {
     waitpid(pid, &st, 0);
     ASSERT(WIFEXITED(st) && WEXITSTATUS(st) == 0, "opened on stdin/stdout with no options");
     char drain[256];
-    tpair_read_all(&t, drain, sizeof(drain), 20);
+    ASSERT(tpair_drain(&t, drain, sizeof(drain)) >= 0, "terminal drained");
     tpair_close(&t);
 }
 

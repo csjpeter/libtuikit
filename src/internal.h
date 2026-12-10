@@ -53,6 +53,14 @@ int tui__dialog_quickmenu(struct tui_dialog *d, const char *title, const char *c
 /* Milliseconds of a monotonic clock. */
 int64_t tui__now_ms(void);
 
+/* How long a read loop may poll, given the time as an input (no clock read).
+ * @p pending_since is when the held, incomplete sequence last grew (-1: none
+ * is held), @p delay_ms the ESC delay, @p deadline the end of the caller's own
+ * timeout (-1: none).  TUI__ESC_EXPIRED when the held sequence's delay has run
+ * out, else the poll(2) timeout: -1 = no limit, 0 = the deadline has passed. */
+#define TUI__ESC_EXPIRED (-2)
+int tui__esc_wait(int64_t now, int64_t pending_since, int delay_ms, int64_t deadline);
+
 #include "tuikit/canvas.h"
 #include "tuikit/event.h"
 #include "tuikit/screen.h"

@@ -156,18 +156,23 @@ int tui_tty_read_key(int fd, tui_event *ev) {
     tui_decoder d;
     tui_decoder_init(&d);
     int rc = -1;
+    int64_t pending_since = -1;
     for (;;) {
         if (tui_decoder_next(&d, ev)) { rc = 1; break; }
         if (tui_decoder_pending(&d)) {
             /* Something incomplete is held: wait at most the ESC delay
              * for the rest of it. */
             struct pollfd pfd = { .fd = fd, .events = POLLIN, .revents = 0 };
-            int pr = poll(&pfd, 1, TUI_ESC_DELAY_DEFAULT);
+            int64_t now = tui__now_ms();
+            if (pending_since < 0) pending_since = now;
+            int wait = tui__esc_wait(now, pending_since, TUI_ESC_DELAY_DEFAULT, -1);
+            int pr = wait == TUI__ESC_EXPIRED ? 0 : poll(&pfd, 1, wait);
             if (pr < 0) {
                 if (errno == EINTR) continue;
                 break;
             }
             if (pr == 0) {
+                pending_since = -1;
                 if (tui_decoder_timeout(&d, ev)) { rc = 1; break; }
                 continue;
             }
@@ -189,6 +194,7 @@ int tui_tty_read_key(int fd, tui_event *ev) {
         }
         if (n < 0) break;
         tui_decoder_feed(&d, (const char *)&c, 1);
+        pending_since = -1;           /* the delay starts again */
     }
     if (rc == 1 && ev->type == TUI_EV_PASTE) {
         /* The paste lives in the decoder, which ends here: it is not
