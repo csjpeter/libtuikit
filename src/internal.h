@@ -138,6 +138,18 @@ static inline tui_key tui__nav_key(const tui_event *ev) {
  * minus 2, so that 2 lines overlap, and at least 1. */
 static inline int tui__page(int rows) { return rows > 2 ? rows - 2 : 1; }
 
+/* The plain text of the Markdown inline @p s (@p n bytes) as the renderer
+ * writes it inside a paragraph: markup dropped, a link "text (url)".
+ * Appended to @p out; 0, or -1 with errno ENOMEM (src/mdview.c). */
+#include "tuikit/buf.h"
+int tui__md_inline_plain(const char *s, size_t n, tui_buf *out);
+
+/* The whole file @p path appended to @p out, when it holds at most @p max
+ * bytes.  0, or -1 with errno (EFBIG over @p max, ENOMEM, or what open(2)
+ * and read(2) say: EISDIR for a directory); the edge module of the
+ * document box (src/readfile.c). */
+int tui__read_file(const char *path, size_t max, tui_buf *out);
+
 /* tui_scheme_load() with the three directories given, for the tests. */
 #include "tuikit/scheme.h"
 int tui__scheme_load_in(const char *user_dir, const char *etc_dir, const char *share_dir,

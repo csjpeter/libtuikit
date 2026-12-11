@@ -40,6 +40,7 @@ int main(void) {
     SHOW(tui_lineedit);
     SHOW(tui_listview);
     SHOW(tui_mdline);
+    SHOW(tui_mddoc);
     SHOW(tui_mdview);
     SHOW(tui_readline_opts);
     SHOW(tui_rect);

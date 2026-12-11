@@ -120,6 +120,21 @@ static void inline_conv(const char *s, size_t n, tui_buf *o) {
     }
 }
 
+int tui__md_inline_plain(const char *s, size_t n, tui_buf *out) {
+    tui_buf cv;
+    tui_buf_init(&cv);
+    inline_conv(s, n, &cv);
+    for (size_t i = 0; i < cv.len; i++)
+        if (!is_marker(cv.data[i])) put(out, cv.data[i]);
+    int failed = cv.failed || out->failed;
+    tui_buf_free(&cv);
+    if (failed) {
+        errno = ENOMEM;
+        return -1;
+    }
+    return 0;
+}
+
 /* ---- output ---------------------------------------------------------- */
 
 static void blank_line(tui_buf *o) {

@@ -115,15 +115,18 @@ fi
 # TUI-159: the experimental numbering.  SONAME major.minor, every file of the
 # -dev package in a path of the series, so that it installs beside the
 # libtuikit-dev of the 3.x series, and a shlibs minimum.
+# The version is the project() version of the tree (0.3.x: the series 0.3).
+pv="$(sed -n 's/^project(libtuikit VERSION \(0\.3\.[0-9]*\) .*/\1/p' "$FIX/src/CMakeLists.txt")"
+if [ -n "$pv" ]; then pass "project version $pv, series 0.3"; else fail "no project version 0.3.x in CMakeLists.txt"; fi
 if [ -n "$rt_deb" ] && [ -n "$dev_deb" ]; then
     ver="$(dpkg-deb -f "$rt_deb" Version)"
     # The copy is not a git checkout yet: the bare project version.  The commit
     # count is checked by the git run below.
-    if [ "$ver" = "0.3.1" ]; then pass "version $ver"; else fail "version '$ver' is not 0.3.1"; fi
+    if [ "$ver" = "$pv" ]; then pass "version $ver"; else fail "version '$ver' is not $pv"; fi
     dpkg-deb -x "$rt_deb" "$FIX/rt"
     dpkg-deb -x "$dev_deb" "$FIX/dev"
     so="$(find "$FIX/rt" -type f -name 'libtuikit.so*')"
-    if [ "${so##*/}" = "libtuikit.so.0.3.1" ]; then pass "the real file is libtuikit.so.0.3.1"
+    if [ "${so##*/}" = "libtuikit.so.$pv" ]; then pass "the real file is libtuikit.so.$pv"
     else fail "the shared library is '$so'"; fi
     soname="$(readelf -d "$so" | sed -n 's/.*Library soname: \[\(.*\)\].*/\1/p')"
     if [ "$soname" = "libtuikit.so.0.3" ]; then pass "SONAME libtuikit.so.0.3"
@@ -158,9 +161,9 @@ if [ -n "$rt_deb" ] && [ -n "$dev_deb" ]; then
     if grep -qxF "Version: $ver" "$pc" && grep -q '^includedir=.*/tuikit0\.3$' "$pc" &&
        grep -q '^libdir=.*/tuikit0\.3$' "$pc"; then pass "tuikit-0.3.pc names the series paths"
     else fail "tuikit-0.3.pc is wrong or missing"; fi
-    if grep -q 'set(PACKAGE_VERSION "0\.3\.1")' "$devlib/cmake/tuikit-0.3/tuikitConfigVersion.cmake"; then
-        pass "the CMake package has version 0.3.1"
-    else fail "the CMake package version is not 0.3.1"; fi
+    if grep -qF "set(PACKAGE_VERSION \"$pv\")" "$devlib/cmake/tuikit-0.3/tuikitConfigVersion.cmake"; then
+        pass "the CMake package has version $pv"
+    else fail "the CMake package version is not $pv"; fi
 else
     fail "runtime or dev package missing for the series checks"
 fi

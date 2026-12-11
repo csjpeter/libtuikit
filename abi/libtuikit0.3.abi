@@ -35,6 +35,7 @@ size tui_keyhelp 288 8
 size tui_keytable 16 8
 size tui_lineedit 104 8
 size tui_listview 16 4
+size tui_mddoc 32 8
 size tui_mdline 24 8
 size tui_mdview 80 8
 size tui_menu 32 8
@@ -200,6 +201,15 @@ symbol tui_listview_set_viewport
 symbol tui_md_render
 symbol tui_md_render_marked
 symbol tui_md_strip_marks
+symbol tui_mddoc_free
+symbol tui_mddoc_handle
+symbol tui_mddoc_notice
+symbol tui_mddoc_open
+symbol tui_mddoc_open_file
+symbol tui_mddoc_path
+symbol tui_mddoc_render
+symbol tui_mddoc_set_dialog
+symbol tui_mddoc_view
 symbol tui_mdview_free
 symbol tui_mdview_handle
 symbol tui_mdview_init

@@ -1,0 +1,154 @@
+.\" SPDX-License-Identifier: GPL-3.0-only
+.\" Copyright (c) 2026 Peter Csaszar (Császár Péter)
+.TH TUI_MDDOC_OPEN 3 2026-12-11 "libtuikit 0.3" "libtuikit Manual"
+.SH NAME
+tui_mddoc_open, tui_mddoc_open_file, tui_mddoc_set_dialog, tui_mddoc_handle,
+tui_mddoc_render, tui_mddoc_path, tui_mddoc_view, tui_mddoc_notice,
+tui_mddoc_free \- a ready Markdown document box
+.SH SYNOPSIS
+.nf
+.B #include <tuikit/mddoc.h>
+.PP
+.BI "int  tui_mddoc_open(tui_mddoc *" d ", const char *" title ", const char *" md );
+.BI "int  tui_mddoc_open_file(tui_mddoc *" d ", const char *" title ", const char *" path );
+.BI "void tui_mddoc_set_dialog(tui_mddoc *" d ", int " dialog );
+.BI "tui_dialog_state tui_mddoc_handle(tui_mddoc *" d ", const tui_event *" ev );
+.BI "void tui_mddoc_render(tui_mddoc *" d ", tui_canvas " c );
+.BI "const char *tui_mddoc_path(const tui_mddoc *" d );
+.BI "tui_mdview *tui_mddoc_view(tui_mddoc *" d );
+.BI "const char *tui_mddoc_notice(const tui_mddoc *" d );
+.BI "void tui_mddoc_free(tui_mddoc *" d );
+.fi
+.SH DESCRIPTION
+A Markdown document in a box of its own, so that a program shows one in a few
+calls and writes no box around
+.BR tui_mdview_init (3).
+The box has a title, the document, and a footer of keys (a
+.BR tui_statusline_init (3)
+line with the position).
+.PP
+.BR tui_mddoc_open ()
+opens a box with the Markdown
+.I md
+under
+.IR title ;
+both are copied.
+A relative link in it is taken from the current directory.
+.BR tui_mddoc_open_file ()
+reads the file
+.I path
+(at most 16 MiB) instead; a NULL
+.I title
+is the name of the file, and its relative links are taken from its directory.
+Both return 0, or \-1 with
+.I errno
+.RB ( EINVAL ,
+.BR ENOMEM ,
+.BR EFBIG ,
+or what
+.BR open (2)
+and
+.BR read (2)
+say).
+.PP
+.BR tui_mddoc_set_dialog ()
+with a non-zero
+.I dialog
+draws the box as a framed dialog, centred with a margin of one cell, the title
+in its frame; by default the box fills the canvas: a title bar on the first
+row, the document, the footer on the last row.
+.PP
+.BR tui_mddoc_handle ()
+gives the box one event and returns its state:
+.B TUI_DIALOG_OPEN
+while it is up,
+.B TUI_DIALOG_OK
+once it was closed, and
+.B TUI_DIALOG_CANCELLED
+on ctrl-c, from anywhere in it: the program quits.
+The keys:
+.TP
+.B Up Down j k PgUp PgDn ctrl-b ctrl-f Home End g G
+scroll by a line, a page (two lines overlap), to the top and to the end.
+.TP
+.B /
+opens the search line in the footer; Enter searches the word (letters in
+either case) from the top line on and scrolls to it; Esc leaves the line.
+.B n
+and
+.B N
+move to the next and the previous match, wrapping;
+.B c
+clears the search.
+The current match is drawn in the selection's colours, the other matches on the
+screen in the accent colour, bold and underlined.
+.TP
+.B o
+opens the contents: the headings, indented by level, with the section the view
+stands in chosen; Enter scrolls to the heading chosen, Esc closes it.
+.TP
+.B Tab Shift-Tab
+select the next and the previous link (the first one on the screen at first),
+drawn in the selection's colours.
+.TP
+.B Enter
+follows the link selected: a relative link to a local
+.B .md
+file opens that file, and its
+.BI # section
+part scrolls to the heading of that anchor (lower case, blanks as
+.BR \- ,
+punctuation dropped); a link
+.BI # section
+scrolls within the document. Another link (a URL, another kind of file) changes
+nothing and says so.
+.TP
+.B Left Backspace q Esc
+go back to the document before, at the line it was left at; from the first
+document they close the box.
+.TP
+.B ?
+opens the help page of the box
+.RB ( tui_viewdoc_open (3)),
+and
+.B d
+in it the description.
+.PP
+A failure (no match, a file that cannot be read, no link selected) is a notice
+in the error colour: in the title bar, or on the lower frame of the dialog; the
+next key clears it.
+.BR tui_mddoc_notice ()
+returns it, "" when none.
+.PP
+.BR tui_mddoc_render ()
+draws the box into
+.IR c ,
+and the contents or the help over it, in the scheme's colours.
+A link is found in the rendering as
+.RI \(lq label " (" target )\(rq;
+it must be written on one line of the source, and a link the renderer cut (in
+a narrow table cell) cannot be selected.
+.BR tui_mddoc_path ()
+returns the file shown (NULL for a document given as text),
+.BR tui_mddoc_view ()
+its view, for its top line and its lines.
+.BR tui_mddoc_free ()
+frees the box (safe twice, and after a failed open).
+.SH EXAMPLE
+.nf
+tui_mddoc doc;
+if (tui_mddoc_open_file(&doc, "Guide", "doc/guide.md") != 0) return \-1;
+for (;;) {
+    tui_mddoc_render(&doc, tui_canvas_of(scr));
+    /* ... tui_screen_render(), tui_term_flush_buf(), tui_term_wait(&ev) ... */
+    if (tui_mddoc_handle(&doc, &ev) != TUI_DIALOG_OPEN) break;
+}
+tui_mddoc_free(&doc);
+.fi
+.SH SEE ALSO
+.BR tui_mdview_init (3),
+.BR tui_viewdoc_open (3),
+.BR tui_statusline_init (3),
+.BR libtuikit (7)
+.PP
+policies/tui-interface-model.md, \(lqElements\(rq: the ready document box.
