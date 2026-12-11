@@ -218,7 +218,7 @@ pver="$(dpkg-deb -f "$(find "$FIX/src/build/packages" -name 'libtuikit0.3_*.deb'
 if [ "$pver" = "$(cd "$FIX/src" && sed -n 's/^project(libtuikit VERSION \([0-9.]*\) .*/\1/p' CMakeLists.txt).2" ]; then
     pass "version is project version + commit count ($pver)"
 else fail "unexpected version '$pver'"; fi
-case "$pver" in 0.3.1.[0-9]*) pass "a git build is 0.3.1.N" ;; *) fail "'$pver' is not 0.3.1.N" ;; esac
+case "$pver" in 0.3.[0-9]*.[0-9]*) pass "a git build is 0.3.x.N, the series 0.3" ;; *) fail "'$pver' is not 0.3.x.N" ;; esac
 if [ -z "$(git -C "$FIX/src" tag -l)" ]; then pass "package created no tag"
 else fail "package created a tag: $(git -C "$FIX/src" tag -l)"; fi
 
