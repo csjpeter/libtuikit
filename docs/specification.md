@@ -222,8 +222,9 @@ Non-goals:
    additionally assert the exact bytes, not only the emulated screen.
 2. **Pure cores, thin I/O.** Decoding, editing, list navigation, layout and
    rendering are functions over plain data. Only `tui_term`, `tui_tty` and
-   `tui_lineedit_run` touch file descriptors; only `tui_term` installs
-   signal handlers.
+   `tui_lineedit_run` touch file descriptors, and the edge module
+   `src/readfile.c` reads the file of `tui_mddoc_open_file` (TUI-165); only
+   `tui_term` installs signal handlers.
 3. **Output to an abstract sink.** The screen renders into a byte buffer
    (`tui_buf`); the program, or `tui_term`, writes that buffer to an fd. A
    unit test feeds the same buffer to `pty_feed()` and compares the result
@@ -290,6 +291,7 @@ Non-goals:
 | `tuikit/htmlrender.h` | HTML to text with SGR: the subset above, a width, no script, no remote load | yes | TUI-124 |
 | `tuikit/sgrview.h` | text carrying ANSI SGR styles (bold, italic, underline, strike, 16/256/24-bit colour): wrap, scroll | yes | TUI-122 |
 | `tuikit/mdview.h` | Markdown view: headings, lists, tables, code, reflow, scrolling, plain fallback; the renderer as text | yes | TUI-117 |
+| `tuikit/mddoc.h` | the ready Markdown document box: title, footer of keys, search, contents, links between local files and back | yes | TUI-165 |
 | `tuikit/lineedit.h` | single-line editor model, history | yes | M5 |
 | `tuikit/dialog.h` | message, confirm, prompt, menu | yes | M6 |
 | `tuikit/filechooser.h` | the file and directory chooser: a typing field, the list of a directory, a background read | no (a thread and a socket pair) | TUI-125 |
@@ -1152,6 +1154,47 @@ the parts so that a program cannot invent a binding.
   other views. The scroll bar of TUI-110 is drawn while the text is longer
   than the area. Not supported (drawn as text): images, HTML, footnotes,
   reference-style links, setext headings, task lists.
+- **The Markdown document box (TUI-165).** `tui_mddoc` (`tuikit/mddoc.h`) is
+  the box around `tui_mdview` that every program would otherwise write
+  (devboard's text dialog): a program shows a document in a few calls.
+  - *Open*: `tui_mddoc_open(d, title, md)` (copied; relative links from the
+    current directory) or `tui_mddoc_open_file(d, title, path)` (at most 16 MiB,
+    `EFBIG` above; a NULL title is the file's name; relative links from its
+    directory). The file is read by the edge module `src/readfile.c`; `mddoc.c`
+    is a logic module (`code-quality.conf`).
+  - *Shape*: full screen by default (row 1 a title bar in the header role, the
+    document, the last row a `tui_statusline` with the keys and `[top/lines]`);
+    `tui_mddoc_set_dialog(d, 1)`: a framed box centred with a margin of one
+    cell, the title in the frame, the footer on its last inner row. After a
+    followed link the title reads `TITLE · FILE`.
+  - *Keys*: the scroll keys of `tui_mdview`; `/` opens the search line in the
+    footer, Enter searches the word (ASCII case ignored) from the top line on and
+    scrolls to it, `n`/`N` the next and previous match (wrapping), `c` clears;
+    the current match in the selection role, the other matches on the screen in
+    the accent colour, bold and underlined. `o` opens the contents (a
+    `tui_dialog_menu` of the headings, indented by level: `=` under a heading
+    is level 1, `-` level 2, none 3), Enter scrolls to the heading. Tab and
+    Shift-Tab select the next and previous link (the first one at or below the
+    top, the last one above the bottom when the selection does not show), in
+    the selection role; Enter follows it: a relative `.md` file opens on a stack
+    (with `#section`: the heading whose GitHub-style slug matches), `#section`
+    scrolls within the document; a URL, `mailto:` or another kind of file gives
+    a notice. Left, Backspace, `q`, Esc go back to the document before at the
+    line it was left at; from the first, the state is `TUI_DIALOG_OK`. ctrl-c is
+    `TUI_DIALOG_CANCELLED` from anywhere. `?` opens a `tui_viewdoc` page
+    ("Document help"), `d` in it the description.
+  - *Index*: after each render the box indexes the view's lines at the width
+    drawn (plain text, line starts, headings, link positions found as
+    `label (target)` in order, a blank matching a line break); a scroll that
+    needs the new layout (back, a `#section` of a new file) waits for the next
+    render. A link is taken from one line of the source, outside code spans and
+    fenced blocks; one the renderer cut (a narrow table cell) is not selectable.
+  - *Notices* (no match, a file that cannot be read, no link): the error role,
+    in the title bar's notice area or on the lower frame of the dialog;
+    `tui_mddoc_notice()` reads it; the next key clears it.
+  - Man page `tui_mddoc_open(3)`; unit test `tests/unit/test_mddoc.c`; demo and
+    PTY test `tests/pty/mddoc_fixture.c`, `tests/pty/test_mddoc.c`, on
+    `tests/data/mddoc/guide.md` and `other.md`.
 - **The HTML renderer (TUI-124).** `tui_html_render(html, width, ansi, out)`
   (`tuikit/htmlrender.h`) turns an HTML body (a mail) into reflowed text, plain
   or with SGR; the mail reader of email-cli keeps no renderer of its own. One

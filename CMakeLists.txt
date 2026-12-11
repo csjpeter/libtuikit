@@ -4,7 +4,7 @@
 # The build, test, install and package definition of libtuikit.
 
 cmake_minimum_required(VERSION 3.20)
-project(libtuikit VERSION 0.3.1 LANGUAGES C)
+project(libtuikit VERSION 0.3.2 LANGUAGES C)
 
 # ---------------------------------------------------------------------------
 # Version
@@ -132,6 +132,8 @@ set(TUIKIT_SOURCES
     src/statusline.c
     src/table.c
     src/mdview.c
+    src/mddoc.c
+    src/readfile.c
     src/htmlrender.c
     src/sgrview.c
     src/menu.c
@@ -362,6 +364,10 @@ set(TUIKIT_MAN3_ALIASES
     tui_viewdoc_handle:tui_viewdoc_open tui_viewdoc_render:tui_viewdoc_open
     tui_viewdoc_free:tui_viewdoc_open tui_viewdoc_text:tui_viewdoc_open
     tui_viewdoc_check:tui_viewdoc_open
+    tui_mddoc_open_file:tui_mddoc_open tui_mddoc_set_dialog:tui_mddoc_open
+    tui_mddoc_handle:tui_mddoc_open tui_mddoc_render:tui_mddoc_open
+    tui_mddoc_path:tui_mddoc_open tui_mddoc_view:tui_mddoc_open
+    tui_mddoc_notice:tui_mddoc_open tui_mddoc_free:tui_mddoc_open
     tui_yesno_handle:tui_yesno_init tui_yesno_get:tui_yesno_init
     tui_yesno_render:tui_yesno_init tui_yesno_format:tui_yesno_init
     tui_menu_set:tui_menu_init tui_menu_select:tui_menu_init
@@ -529,6 +535,9 @@ function(tuikit_write_changelog _pkg)
 "${_pkg} (${TUIKIT_VERSION}) stable; urgency=medium
 
   * Build from git commit ${TUIKIT_GIT_COMMIT}.
+  * 0.3.2: tui_mddoc, a ready Markdown document box (TUI-165): a title, a
+    footer of keys, search with / n N, a contents view, links between local
+    .md files and back.  Added to the interface of 0.3.1, nothing removed.
   * 0.3.1: renumbered from 3.1.0 to the experimental numbering (TUI-159), no
     epoch.  SONAME libtuikit.so.0.3, packages libtuikit0.3 and
     libtuikit0.3-dev; headers in /usr/include/tuikit0.3/, libtuikit.so and .a

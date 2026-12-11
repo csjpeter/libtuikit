@@ -76,7 +76,7 @@ find_package(tuikit 0.3 REQUIRED)
 target_link_libraries(my-program PRIVATE tuikit::tuikit)   # or tuikit::tuikit_static
 ```
 
-The numbering is experimental (0.3.1.N): while the major is 0 the series
+The numbering is experimental (0.3.x.N): while the major is 0 the series
 `0.MINOR` names the SONAME (`libtuikit.so.0.3`), the packages and every path
 of the `-dev` package (headers in `/usr/include/tuikit0.3/`, `libtuikit.so`
 in the `tuikit0.3` library directory, pkg-config `tuikit-0.3`, CMake package

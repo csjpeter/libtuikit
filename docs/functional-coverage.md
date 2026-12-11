@@ -222,6 +222,15 @@ name the ticket that closes the gap; there is none now.
 | `tui_md_render` | `tests/functional/cap_edit.c` | `cap_mdview` |
 | `tui_md_render_marked` | `tests/functional/cap_edit.c` | `cap_mdview` |
 | `tui_md_strip_marks` | `tests/functional/cap_edit.c` | `cap_mdview` |
+| `tui_mddoc_free` | `tests/functional/cap_edit.c` | `cap_mddoc` |
+| `tui_mddoc_handle` | `tests/functional/cap_edit.c` | `cap_mddoc` |
+| `tui_mddoc_notice` | `tests/functional/cap_edit.c` | `cap_mddoc` |
+| `tui_mddoc_open` | `tests/functional/cap_edit.c` | `cap_mddoc` |
+| `tui_mddoc_open_file` | `tests/functional/cap_edit.c` | `cap_mddoc` |
+| `tui_mddoc_path` | `tests/functional/cap_edit.c` | `cap_mddoc` |
+| `tui_mddoc_render` | `tests/functional/cap_edit.c` | `cap_mddoc` |
+| `tui_mddoc_set_dialog` | `tests/functional/cap_edit.c` | `cap_mddoc` |
+| `tui_mddoc_view` | `tests/functional/cap_edit.c` | `cap_mddoc` |
 | `tui_mdview_free` | `tests/functional/cap_edit.c` | `cap_mdview` |
 | `tui_mdview_handle` | `tests/functional/cap_edit.c` | `cap_mdview` |
 | `tui_mdview_init` | `tests/functional/cap_edit.c` | `cap_mdview` |

@@ -5,6 +5,8 @@
 
 #include "cap_common.h"
 
+#include <sys/stat.h>
+
 static void cap_history(void) {
     tui_history h;
     tui_history_init(&h, 3);
@@ -494,6 +496,78 @@ static void cap_htmlrender(void) {
     tui_buf_free(&out);
 }
 
+/* The document box (TUI-165): a file with a link to another, search, contents, back. */
+static void cap_mddoc(void) {
+    char dir[256], a[300], b[300];
+    snprintf(dir, sizeof dir, "%s/mddoc-cap-%d", TUIKIT_TEST_TMPDIR, (int)getpid());
+    CHECK_INT(mkdir(dir, 0700), 0, "the directory of the documents");
+    snprintf(a, sizeof a, "%s/a.md", dir);
+    snprintf(b, sizeof b, "%s/b.md", dir);
+    FILE *f = fopen(a, "w");
+    CHECK(f != NULL, "a.md");
+    if (!f) return;
+    fputs("# Alpha\n\nSee [the beta file](b.md) for more.\n\n## Words\n\nA quokka lives here.\n", f);
+    fclose(f);
+    f = fopen(b, "w");
+    CHECK(f != NULL, "b.md");
+    if (!f) return;
+    fputs("# Beta\n\nThe second file.\n", f);
+    fclose(f);
+
+    tui_mddoc d;
+    CHECK_INT(tui_mddoc_open_file(&d, NULL, a), 0, "open the file");
+    CHECK_STR(tui_mddoc_path(&d), a, "its path");
+    tui_screen *scr = tui_screen_new(6, 60);         /* four rows of text: it scrolls */
+    tui_mddoc_render(&d, tui_canvas_of(scr));
+    char *txt = cap_screen_text(scr, NULL);
+    CHECK_HAS(txt, "a.md", "the title: the file's name");
+    CHECK_HAS(txt, "Alpha", "the document");
+    CHECK_HAS(txt, "/ search", "the footer of keys");
+    free(txt);
+    CHECK(tui_mdview_lines(tui_mddoc_view(&d)) > 5, "its view");
+
+    CAP_TYPE(tui_mddoc_handle, &d, "/quokka\r");
+    CHECK_STR(tui_mddoc_notice(&d), "", "the word is found");
+    CAP_TYPE(tui_mddoc_handle, &d, "/nothing\r");
+    CHECK_STR(tui_mddoc_notice(&d), "Not found: nothing", "a word that is not there");
+    CAP_TYPE(tui_mddoc_handle, &d, "go");
+    tui_mddoc_render(&d, tui_canvas_of(scr));
+    txt = cap_screen_text(scr, NULL);
+    CHECK_HAS(txt, "Contents", "the contents");
+    free(txt);
+    CAP_TYPE(tui_mddoc_handle, &d, "j\r");
+    CHECK(tui_mdview_top(tui_mddoc_view(&d)) > 0, "the contents jump to Words");
+    CAP_TYPE(tui_mddoc_handle, &d, "g\t\r");
+    const char *p = tui_mddoc_path(&d);
+    CHECK(p && strstr(p, "/b.md"), "Tab and Enter follow the link");
+    tui_mddoc_render(&d, tui_canvas_of(scr));
+    txt = cap_screen_text(scr, NULL);
+    CHECK_HAS(txt, "|Beta|", "the other file");
+    free(txt);
+    tui_event bs = cap_ev("\x7f");
+    CHECK_INT(tui_mddoc_handle(&d, &bs), TUI_DIALOG_OPEN, "Backspace goes back");
+    CHECK_STR(tui_mddoc_path(&d), a, "to the first file");
+    CHECK_INT(tui_mddoc_handle(&d, &bs), TUI_DIALOG_OK, "and from it closes");
+    tui_mddoc_free(&d);
+
+    CHECK_INT(tui_mddoc_open(&d, "Text", "# T\n\nbody"), 0, "open a text");
+    tui_mddoc_set_dialog(&d, 1);
+    tui_canvas_clear(tui_canvas_of(scr), TUI_STYLE_DEFAULT);
+    tui_mddoc_render(&d, tui_canvas_of(scr));
+    txt = cap_screen_text(scr, NULL);
+    CHECK_HAS(txt, " Text ", "the dialog: the title in the frame");
+    free(txt);
+    CHECK(tui_mddoc_path(&d) == NULL, "no path for a text");
+    tui_event cc = cap_ev("\x03");
+    CHECK_INT(tui_mddoc_handle(&d, &cc), TUI_DIALOG_CANCELLED, "ctrl-c quits");
+    tui_mddoc_free(&d);
+    CHECK_INT(tui_mddoc_open_file(&d, NULL, "/nonexistent/x.md"), -1, "a missing file");
+    tui_screen_free(scr);
+    unlink(a);
+    unlink(b);
+    rmdir(dir);
+}
+
 int main(void) {
     cap_history();
     cap_lineedit();
@@ -504,6 +578,7 @@ int main(void) {
     cap_histview();
     cap_cmdline();
     cap_mdview();
+    cap_mddoc();
     cap_htmlrender();
     cap_sgrview();
     return cap_finish("cap-edit");

@@ -34,8 +34,9 @@ build/tests/unit/bin/test-decoder <substring>   # one test
 
 `docs/specification.md` is the design; `man/man7/libtuikit.7` the user-facing
 architecture. In short: `tui_term` is the only module with signal handlers,
-`tui_tty` and the two line-editing loops the only others that touch
-descriptors; everything else is pure and renders into a `tui_buf`.
+`tui_tty`, the two line-editing loops and the file reader of `tui_mddoc`
+(`src/readfile.c`) the only others that touch descriptors; everything else
+is pure and renders into a `tui_buf`.
 
 ## Rules specific to this project
 
@@ -83,7 +84,7 @@ descriptors; everything else is pure and renders into a `tui_buf`.
   `Created:` date, one purpose line. `check-headers` fails without it; the
   licence declarations (`GPL-3.0-only` everywhere, package
   fields included) are held together by `check-license`.
-- Version 0.3.1.N, experimental numbering (TUI-159): while the major is 0 the
+- Version 0.3.x.N (0.3.2 since TUI-165), experimental numbering (TUI-159): while the major is 0 the
   series `0.MINOR` is the SONAME (`libtuikit.so.0.3`), the package names
   (`libtuikit0.3`, `libtuikit0.3-dev`) and every path of the `-dev` package;
   a break takes the second number.
