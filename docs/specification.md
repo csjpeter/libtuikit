@@ -1161,7 +1161,10 @@ the parts so that a program cannot invent a binding.
     current directory) or `tui_mddoc_open_file(d, title, path)` (at most 16 MiB,
     `EFBIG` above; a NULL title is the file's name; relative links from its
     directory). The file is read by the edge module `src/readfile.c`; `mddoc.c`
-    is a logic module (`code-quality.conf`).
+    is a logic module (`code-quality.conf`). Only a regular file is read (a
+    symbolic link to one is): it is opened with `O_NONBLOCK | O_NOCTTY` and
+    `fstat()`ed before any read, so a FIFO, a device (`/dev/tty`), a socket is
+    `EINVAL` and a directory `EISDIR`, and nothing waits (TUI-167).
   - *Shape*: full screen by default (row 1 a title bar in the header role, the
     document, the last row a `tui_statusline` with the keys and `[top/lines]`);
     `tui_mddoc_set_dialog(d, 1)`: a framed box centred with a margin of one
@@ -1176,7 +1179,9 @@ the parts so that a program cannot invent a binding.
     is level 1, `-` level 2, none 3), Enter scrolls to the heading. Tab and
     Shift-Tab select the next and previous link (the first one at or below the
     top, the last one above the bottom when the selection does not show), in
-    the selection role; Enter follows it: a relative `.md` file opens on a stack
+    the selection role; Enter follows it: a relative `.md` file inside the
+    document's directory (no leading `/`, no `..` part; such a target gives the
+    notice "Outside the document's directory", TUI-167) opens on a stack
     (with `#section`: the heading whose GitHub-style slug matches), `#section`
     scrolls within the document; a URL, `mailto:` or another kind of file gives
     a notice. Left, Backspace, `q`, Esc go back to the document before at the

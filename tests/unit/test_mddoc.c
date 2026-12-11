@@ -15,6 +15,8 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <stdio.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 int g_tests_run = 0;
@@ -546,6 +548,79 @@ static void test_arguments(void) {
     tui_mddoc_free(NULL);
 }
 
+/* ── files that are not regular, links that leave the directory (TUI-167) ── */
+
+static void put_file(const char *dir, const char *name, const char *text) {
+    char p[512];
+    snprintf(p, sizeof p, "%s/%s", dir, name);
+    FILE *f = fopen(p, "w");
+    ASSERT(f != NULL, name);
+    if (!f) return;
+    fputs(text, f);
+    fclose(f);
+}
+
+/* Tab to the next link, Enter, and the notice it leaves. */
+static const char *follow_next(tui_mddoc *d) {
+    press_key(d, TUI_KEY_TAB, 0);
+    press_key(d, TUI_KEY_ENTER, 0);
+    return tui_mddoc_notice(d);
+}
+
+static void test_special_files_and_paths(void) {
+    char dir[256], p[512];
+    snprintf(dir, sizeof dir, TUIKIT_TEST_TMPDIR "/mddoc-special-%d", (int)getpid());
+    ASSERT_EQ_INT(mkdir(dir, 0700), 0, "the scratch directory");
+    snprintf(p, sizeof p, "%s/pipe.md", dir);
+    ASSERT_EQ_INT(mkfifo(p, 0600), 0, "a FIFO named .md");
+    snprintf(p, sizeof p, "%s/dev.md", dir);
+    ASSERT_EQ_INT(symlink("/dev/null", p), 0, "a symlink to a character device");
+    put_file(dir, "b.md", "# B\n\nThe other one.\n");
+    snprintf(p, sizeof p, "%s/c.md", dir);
+    ASSERT_EQ_INT(symlink("b.md", p), 0, "a symlink to a regular file");
+    put_file(dir, "a.md",
+             "# A\n\n[p](pipe.md)\n\n[d](dev.md)\n\n[abs](/etc/passwd.md)\n\n"
+             "[up](../../etc/x.md)\n\n[mid](sub/../b.md)\n\n[ok](c.md)\n");
+
+    tui_mddoc d;
+    snprintf(p, sizeof p, "%s/pipe.md", dir);
+    errno = 0;
+    ASSERT_EQ_INT(tui_mddoc_open_file(&d, NULL, p), -1, "a FIFO is not opened");
+    ASSERT_EQ_INT(errno, EINVAL, "EINVAL for a FIFO");
+    snprintf(p, sizeof p, "%s/dev.md", dir);
+    errno = 0;
+    ASSERT_EQ_INT(tui_mddoc_open_file(&d, NULL, p), -1, "a device is not opened");
+    ASSERT_EQ_INT(errno, EINVAL, "EINVAL for a device");
+
+    snprintf(p, sizeof p, "%s/a.md", dir);
+    ASSERT_EQ_INT(tui_mddoc_open_file(&d, "A", p), 0, "the document");
+    Fx f;
+    ASSERT(fx_open(&f, 24, 60) == 0, "fixtures");
+    fx_draw(&f, &d);
+    const char *n = follow_next(&d);
+    ASSERT(strstr(n, "Cannot open ") && strstr(n, "/pipe.md"), "a link to a FIFO: a notice, no wait");
+    ASSERT_EQ_STR(ends(tui_mddoc_path(&d), "/a.md"), "yes", "and stays");
+    n = follow_next(&d);
+    ASSERT(strstr(n, "Cannot open ") && strstr(n, "/dev.md"), "a link to a device: a notice");
+    ASSERT_EQ_STR(follow_next(&d), "Outside the document's directory: /etc/passwd.md", "absolute");
+    ASSERT_EQ_STR(follow_next(&d), "Outside the document's directory: ../../etc/x.md", "../");
+    ASSERT_EQ_STR(follow_next(&d), "Outside the document's directory: sub/../b.md", ".. inside");
+    ASSERT_EQ_STR(ends(tui_mddoc_path(&d), "/a.md"), "yes", "none of them opened");
+    ASSERT_EQ_STR(follow_next(&d), "", "a symlink to a regular file opens");
+    ASSERT_EQ_STR(ends(tui_mddoc_path(&d), "/c.md"), "yes", "the linked file");
+    fx_draw(&f, &d);
+    ASSERT_EQ_STR(body_row(f.s, 1), "B", "its text");
+    fx_close(&f);
+    tui_mddoc_free(&d);
+
+    const char *names[] = {"pipe.md", "dev.md", "b.md", "c.md", "a.md"};
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
+        snprintf(p, sizeof p, "%s/%s", dir, names[i]);
+        ASSERT_EQ_INT(unlink(p), 0, names[i]);
+    }
+    ASSERT_EQ_INT(rmdir(dir), 0, "the scratch directory removed");
+}
+
 /* ── failures ──────────────────────────────────────────────────────── */
 
 /* Runs the whole tour once; with an armed fault it must survive. */
@@ -605,6 +680,13 @@ static void test_failures(void) {
     ASSERT_EQ_INT(tui_mddoc_open_file(&d, NULL, DATA "/guide.md"), -1, "a read error");
     ASSERT_EQ_INT(errno, EIO, "EIO");
     fault_reset();
+    /* The non-blocking flag cannot be read or cleared. */
+    for (int skip = 0; skip < 2; skip++) {
+        fault_arm(F_FCNTL, skip, 1, EBADF);
+        ASSERT_EQ_INT(tui_mddoc_open_file(&d, NULL, DATA "/guide.md"), -1, "fcntl fails");
+        ASSERT_EQ_INT(errno, EBADF, "EBADF");
+        fault_reset();
+    }
 }
 
 static const TestCase tests[] = {
@@ -618,6 +700,7 @@ static const TestCase tests[] = {
     TEST_CASE(test_dialog_mode),
     TEST_CASE(test_quit_and_events),
     TEST_CASE(test_arguments),
+    TEST_CASE(test_special_files_and_paths),
     TEST_CASE(test_failures),
 };
 

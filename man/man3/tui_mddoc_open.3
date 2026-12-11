@@ -37,12 +37,14 @@ A relative link in it is taken from the current directory.
 .BR tui_mddoc_open_file ()
 reads the file
 .I path
-(at most 16 MiB) instead; a NULL
+(at most 16 MiB; a regular file or a symbolic link to one) instead; a NULL
 .I title
 is the name of the file, and its relative links are taken from its directory.
 Both return 0, or \-1 with
 .I errno
 .RB ( EINVAL ,
+also for a FIFO, a device or a socket, which is never read,
+.BR EISDIR ,
 .BR ENOMEM ,
 .BR EFBIG ,
 or what
@@ -94,14 +96,16 @@ drawn in the selection's colours.
 .B Enter
 follows the link selected: a relative link to a local
 .B .md
-file opens that file, and its
+file in the document's directory or below it opens that file, and its
 .BI # section
 part scrolls to the heading of that anchor (lower case, blanks as
 .BR \- ,
 punctuation dropped); a link
 .BI # section
-scrolls within the document. Another link (a URL, another kind of file) changes
-nothing and says so.
+scrolls within the document. Another link (a URL, another kind of file, an
+absolute path, a path with a
+.B ..
+part, a file that is not a regular one) changes nothing and says so.
 .TP
 .B Left Backspace q Esc
 go back to the document before, at the line it was left at; from the first

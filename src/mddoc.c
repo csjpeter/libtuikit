@@ -370,12 +370,25 @@ static void drop_top(mdd *m) {
     free(m->stack[m->depth].src);
 }
 
-/* The new path of @p target (the part before '#'), relative to the
- * directory of the document shown; NULL with errno. */
+/* 1 when the first @p n bytes of @p target leave the document's directory:
+ * an absolute path, or a ".." among its parts. */
+static int leaves_dir(const char *target, size_t n) {
+    if (target[0] == '/') return 1;
+    for (size_t i = 0; i < n;) {
+        size_t j = i;
+        while (j < n && target[j] != '/') j++;
+        if (j - i == 2 && target[i] == '.' && target[i + 1] == '.') return 1;
+        i = j + 1;
+    }
+    return 0;
+}
+
+/* The new path of @p target (the part before '#', relative and inside the
+ * directory), relative to the directory of the document shown; NULL with errno. */
 static char *resolve(const mdd *m, const char *target, size_t n) {
     const char *cur = m->stack[m->depth - 1].path;
     const char *slash = cur ? strrchr(cur, '/') : NULL;
-    size_t dn = target[0] == '/' || !slash ? 0 : (size_t)(slash - cur) + 1;
+    size_t dn = slash ? (size_t)(slash - cur) + 1 : 0;
     char *p = malloc(dn + n + 1);
     if (!p) return NULL;
     if (dn) memcpy(p, cur, dn);
@@ -388,17 +401,21 @@ static int ends_md(const char *s, size_t n) {
     return n > 3 && s[n - 3] == '.' && (s[n - 2] | 32) == 'm' && (s[n - 1] | 32) == 'd';
 }
 
+/* 1, with the notice, when the link @p target (its path @p n bytes long)
+ * is not one that opens: a URL, not Markdown, outside the directory. */
+static int refused(mdd *m, const char *target, size_t n) {
+    const char *why = NULL;
+    if (strstr(target, "://") || !strncmp(target, "mailto:", 7)) why = "Not a local file: ";
+    else if (!ends_md(target, n)) why = "Not a Markdown file: ";
+    else if (leaves_dir(target, n)) why = "Outside the document's directory: ";
+    if (why) set_notice(m, why, target);
+    return why != NULL;
+}
+
 static void open_link(mdd *m, const char *target) {
     const char *hash = strchr(target, '#');
     size_t n = hash ? (size_t)(hash - target) : strlen(target);
-    if (strstr(target, "://") || !strncmp(target, "mailto:", 7)) {
-        set_notice(m, "Not a local file: ", target);
-        return;
-    }
-    if (!ends_md(target, n)) {
-        set_notice(m, "Not a Markdown file: ", target);
-        return;
-    }
+    if (refused(m, target, n)) return;
     char *path = resolve(m, target, n);
     tui_buf src;
     tui_buf_init(&src);
