@@ -12,6 +12,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "tuikit/tty.h"
+#include "edge.h"
 #include "internal.h"
 
 #include <errno.h>

@@ -18,6 +18,7 @@
 #include "tuikit/buf.h"
 #include "tuikit/text.h"
 #include "tuikit/tty.h"
+#include "edge.h"
 #include "internal.h"
 
 #include <errno.h>

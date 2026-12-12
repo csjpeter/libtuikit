@@ -5,13 +5,10 @@
 
 #include "internal.h"
 
-#include <stdlib.h>
 #include <string.h>
 
-int tui__colors_from_env(void) {
-    const char *ct = getenv("COLORTERM");
-    const char *term = getenv("TERM");
-    if (ct && *ct) return 256;
+int tui__colors_of(const char *term, const char *colorterm) {
+    if (colorterm && *colorterm) return 256;
     if (!term || !*term) return 8;
     size_t n = strlen(term);
     if (n >= 8 && strcmp(term + n - 8, "256color") == 0) return 256;

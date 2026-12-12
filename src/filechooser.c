@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (c) 2026 Peter Csaszar (Császár Péter) */
 /* Created: 2026-11-15 */
-/* The file and directory chooser dialog, with a background directory read. */
+/* The file and directory chooser dialog: what it shows comes through its port (src/fcsource.h). */
 
 #define _DEFAULT_SOURCE
 
@@ -10,31 +10,24 @@
 #include "tuikit/lineedit.h"
 #include "tuikit/listview.h"
 #include "tuikit/text.h"
+#include "fcsource.h"
 #include "internal.h"
 
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <fnmatch.h>
 #include <pthread.h>
-#include <pwd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/socket.h>
-#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
 #define FC_PATH 4096
 
-typedef struct {
-    char  *name;
-    int    is_dir;
-    off_t  size;
-    time_t mtime;
-} fc_entry;
+typedef tui__fc_entry fc_entry;
 
 /* One background read.  Owned by the chooser and by its thread (refs 2);
  * whoever lets go last frees it, so a chooser can walk away from a read
@@ -48,6 +41,7 @@ typedef struct {
     fc_entry       *ent;
     int             n;
     int             wfd;     /* the chooser's wake-up socket, duplicated */
+    tui__fc_source  src;     /* a copy: the chooser may be gone when it returns */
 } fc_job;
 
 typedef struct {
@@ -56,6 +50,7 @@ typedef struct {
 } fc_row;
 
 typedef struct {
+    tui__fc_source src;
     tui_fc_mode  mode;
     char        *title;
     char        *filter;
@@ -124,24 +119,16 @@ static int norm(const char *base, const char *rel, char *out, size_t cap) {
     return 0;
 }
 
-/* The home directory of @p user (@p ul bytes; empty: the caller's own), or -1
- * when there is none.  $HOME wins for the caller's own, as in a shell. */
-static int home_of(const char *user, size_t ul, char *out, size_t cap) {
-    const char *h = NULL;
-    struct passwd pw, *res = NULL;
-    char tmp[1024], name[256];
-    if (ul == 0) {
-        h = getenv("HOME");
-        if (!h || h[0] != '/') {
-            if (getpwuid_r(getuid(), &pw, tmp, sizeof tmp, &res) == 0 && res) h = res->pw_dir;
-        }
-    } else if (ul < sizeof name) {
-        memcpy(name, user, ul);
-        name[ul] = '\0';
-        if (getpwnam_r(name, &pw, tmp, sizeof tmp, &res) == 0 && res) h = res->pw_dir;
-    }
-    if (!h || h[0] != '/' || strlen(h) >= cap) return -1;
-    strcpy(out, h);
+/* The home directory of the user named in @p tilde (the text after a '~',
+ * up to a '/' or its end; empty: the caller's own), without a trailing
+ * slash, or -1 when there is none. */
+static int home_of(const fc_priv *p, const char *tilde, char *out, size_t cap) {
+    char name[256];
+    size_t ul = strcspn(tilde, "/");
+    if (ul >= sizeof name) return -1;
+    memcpy(name, tilde, ul);
+    name[ul] = '\0';
+    if (p->src.home(p->src.ctx, name, out, cap) != 0 || out[0] != '/') return -1;
     size_t n = strlen(out);
     while (n > 1 && out[n - 1] == '/') out[--n] = '\0';
     return 0;
@@ -150,12 +137,11 @@ static int home_of(const char *user, size_t ul, char *out, size_t cap) {
 /* @p in with a leading "~", "~/..." or "~user/..." replaced by that home
  * directory; the text as typed when it has no tilde or the user has no home.
  * -1 when the result does not fit. */
-static int expand(const char *in, char *out, size_t cap) {
+static int expand(const fc_priv *p, const char *in, char *out, size_t cap) {
     if (in[0] == '~') {
-        size_t ul = strcspn(in + 1, "/");
         char home[FC_PATH];
-        if (home_of(in + 1, ul, home, sizeof home) == 0) {
-            const char *rest = in + 1 + ul;
+        if (home_of(p, in + 1, home, sizeof home) == 0) {
+            const char *rest = in + 1 + strcspn(in + 1, "/");
             if (strcmp(home, "/") == 0) home[0] = '\0';
             return (size_t)snprintf(out, cap, "%s%s", home, rest) < cap ? 0 : -1;
         }
@@ -193,45 +179,23 @@ static int entry_cmp(const void *a, const void *b) {
     return c ? c : strcmp(x->name, y->name);
 }
 
+/* The entries of @p dir from @p src, sorted: 0, or an errno value. */
+static int read_sorted(const tui__fc_source *src, const char *dir, fc_entry **ent, int *n) {
+    int err = src->list(src->ctx, dir, ent, n);
+    if (err) {
+        *ent = NULL;
+        *n = 0;
+    } else if (*n > 1) {
+        qsort(*ent, (size_t)*n, sizeof **ent, entry_cmp);
+    }
+    return err;
+}
+
 static void *job_main(void *arg) {
     fc_job *j = arg;
     fc_entry *ent = NULL;
-    int n = 0, cap = 0, err = 0;
-    DIR *d = opendir(j->dir);
-    if (!d) {
-        err = errno;
-    } else {
-        struct dirent *de;
-        while ((de = readdir(d)) != NULL) {
-            if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..")) continue;
-            if (n == cap) {
-                int ncap = cap ? cap * 2 : 64;
-                fc_entry *g = realloc(ent, (size_t)ncap * sizeof *ent);
-                if (!g) {
-                    err = ENOMEM;
-                    break;
-                }
-                ent = g;
-                cap = ncap;
-            }
-            struct stat st;
-            memset(&st, 0, sizeof st);                           /* gone meanwhile: no type, no size */
-            if (fstatat(dirfd(d), de->d_name, &st, 0) != 0)      /* a dangling link: the link itself */
-                (void)fstatat(dirfd(d), de->d_name, &st, AT_SYMLINK_NOFOLLOW);
-            char *name = dupstr(de->d_name);
-            if (!name) {
-                err = ENOMEM;
-                break;
-            }
-            ent[n].name = name;
-            ent[n].is_dir = S_ISDIR(st.st_mode) ? 1 : 0;
-            ent[n].size = st.st_size;
-            ent[n].mtime = st.st_mtime;
-            n++;
-        }
-        closedir(d);
-        if (n > 1) qsort(ent, (size_t)n, sizeof *ent, entry_cmp);
-    }
+    int n = 0;
+    int err = read_sorted(&j->src, j->dir, &ent, &n);
     pthread_mutex_lock(&j->mu);
     j->ent = ent;
     j->n = n;
@@ -322,6 +286,29 @@ static void start_load(tui_filechooser *fc, const char *dir);
 
 /* ── Taking in a finished read ───────────────────────────────────────── */
 
+/* A listing of p->dir arrived (@p err: why there is none): it replaces the
+ * entries, and the row to stand on is the one named in sel_name, else the
+ * one the field points to. */
+static void take_listing(fc_priv *p, fc_entry *ent, int n, int err) {
+    for (int i = 0; i < p->nall; i++) free(p->all[i].name);
+    free(p->all);
+    p->all = ent;
+    p->nall = n;
+    p->lerr = err;
+    p->loading = 0;
+    rebuild(p, 0);
+    if (!p->sel_name[0]) {
+        select_leaf(p);
+        return;
+    }
+    for (int i = 0; i < p->nrows; i++)
+        if (!p->rows[i].special && !strcmp(row_name(p, i), p->sel_name)) {
+            tui_listview_select(&p->list, i);
+            break;
+        }
+    p->sel_name[0] = '\0';
+}
+
 int tui_filechooser_poll(tui_filechooser *fc) {
     if (!fc || !fc->priv) return 0;
     fc_priv *p = fc->priv;
@@ -334,50 +321,24 @@ int tui_filechooser_poll(tui_filechooser *fc) {
     int done = j->done;
     pthread_mutex_unlock(&j->mu);
     if (!done) return 0;
-    for (int i = 0; i < p->nall; i++) free(p->all[i].name);
-    free(p->all);
-    p->all = j->ent;
-    p->nall = j->n;
-    p->lerr = j->err;
+    fc_entry *ent = j->ent;
+    int n = j->n, err = j->err;
     j->ent = NULL;
     j->n = 0;
     p->job = NULL;
-    p->loading = 0;
     job_unref(j);
-    rebuild(p, 0);
-    if (p->sel_name[0]) {
-        for (int i = 0; i < p->nrows; i++)
-            if (!p->rows[i].special && !strcmp(row_name(p, i), p->sel_name)) {
-                tui_listview_select(&p->list, i);
-                break;
-            }
-        p->sel_name[0] = '\0';
-    } else {
-        select_leaf(p);
-    }
+    take_listing(p, ent, n, err);
     return 1;
 }
 
-static void start_load(tui_filechooser *fc, const char *dir) {
-    fc_priv *p = fc->priv;
-    if (p->job) {
-        job_unref(p->job);                    /* walk away from it */
-        p->job = NULL;
-    }
-    snprintf(p->dir, sizeof p->dir, "%s", dir);
-    add_slash(p->dir);
-    for (int i = 0; i < p->nall; i++) free(p->all[i].name);
-    free(p->all);
-    p->all = NULL;
-    p->nall = 0;
-    p->loading = 0;
-    p->lerr = 0;
-    rebuild(p, 0);
+/* A read of p->dir on a reader thread; p->lerr says why none was started. */
+static void start_thread(fc_priv *p) {
     fc_job *j = calloc(1, sizeof *j);
     if (!j) {
         p->lerr = ENOMEM;
         return;
     }
+    j->src = p->src;
     j->dir = dupstr(p->dir);
     j->wfd = fcntl(p->sock[1], F_DUPFD_CLOEXEC, 0);
     if (!j->dir || j->wfd < 0) {
@@ -402,6 +363,32 @@ static void start_load(tui_filechooser *fc, const char *dir) {
     p->loading = 1;
 }
 
+/* Shows @p dir: its listing comes from the source, at once or from a reader thread. */
+static void start_load(tui_filechooser *fc, const char *dir) {
+    fc_priv *p = fc->priv;
+    if (p->job) {
+        job_unref(p->job);                    /* walk away from it */
+        p->job = NULL;
+    }
+    snprintf(p->dir, sizeof p->dir, "%s", dir);
+    add_slash(p->dir);
+    for (int i = 0; i < p->nall; i++) free(p->all[i].name);
+    free(p->all);
+    p->all = NULL;
+    p->nall = 0;
+    p->loading = 0;
+    p->lerr = 0;
+    rebuild(p, 0);
+    if (p->src.threaded) {
+        start_thread(p);
+        return;
+    }
+    fc_entry *ent = NULL;
+    int n = 0;
+    int err = read_sorted(&p->src, p->dir, &ent, &n);
+    take_listing(p, ent, n, err);
+}
+
 /* ── The typing field and the list follow each other ─────────────────── */
 
 /* The field changed: show the directory it names and the entry it points to. */
@@ -413,7 +400,7 @@ static void sync_from_field(tui_filechooser *fc) {
     char dirpart[FC_PATH], edir[FC_PATH], abs[FC_PATH];
     memcpy(dirpart, p->buf, dl);
     dirpart[dl] = '\0';
-    if (expand(dirpart, edir, sizeof edir) != 0 || norm(p->dir, edir, abs, sizeof abs) != 0) return;
+    if (expand(p, dirpart, edir, sizeof edir) != 0 || norm(p->dir, edir, abs, sizeof abs) != 0) return;
     add_slash(abs);
     if (strcmp(abs, p->dir) != 0) {
         start_load(fc, abs);
@@ -480,7 +467,7 @@ static void complete(tui_lineedit *le) {
     size_t dl;
     leaf_of(p, &leaf, &dl);
     char home[FC_PATH];
-    if (dl == 0 && leaf[0] == '~' && home_of(leaf + 1, strlen(leaf + 1), home, sizeof home) == 0) {
+    if (dl == 0 && leaf[0] == '~' && home_of(p, leaf + 1, home, sizeof home) == 0) {
         char text[300];                                /* "~" or "~user": the name is a directory */
         if ((size_t)snprintf(text, sizeof text, "%s/", leaf) < sizeof text)
             tui_lineedit_replace(le, 0, le->len, text);
@@ -489,7 +476,7 @@ static void complete(tui_lineedit *le) {
     char dirpart[FC_PATH], edir[FC_PATH], abs[FC_PATH];
     memcpy(dirpart, p->buf, dl);
     dirpart[dl] = '\0';
-    if (p->loading || expand(dirpart, edir, sizeof edir) != 0 ||
+    if (p->loading || expand(p, dirpart, edir, sizeof edir) != 0 ||
         norm(p->dir, edir, abs, sizeof abs) != 0) return;
     add_slash(abs);
     if (strcmp(abs, p->dir) != 0) return;
@@ -537,7 +524,7 @@ static void activate(tui_filechooser *fc) {
     char abs[FC_PATH], parent[FC_PATH], typed[FC_PATH];
     if (p->buf[0] == '~' && !strchr(p->buf, '/')) {     /* "~" or "~user": open that home */
         char home[FC_PATH];
-        if (home_of(p->buf + 1, strlen(p->buf + 1), home, sizeof home) == 0) {
+        if (home_of(p, p->buf + 1, home, sizeof home) == 0) {
             char text[FC_PATH];
             if ((size_t)snprintf(text, sizeof text, "%s/", p->buf) < sizeof text) {
                 set_field(p, text);
@@ -546,7 +533,7 @@ static void activate(tui_filechooser *fc) {
             return;
         }
     }
-    if (expand(p->buf, typed, sizeof typed) != 0 || norm(p->dir, typed, abs, sizeof abs) != 0) {
+    if (expand(p, p->buf, typed, sizeof typed) != 0 || norm(p->dir, typed, abs, sizeof abs) != 0) {
         refuse(p, "path too long", "");
         return;
     }
@@ -621,7 +608,7 @@ static int go_up(tui_filechooser *fc) {
     leaf_of(p, &leaf, &dl);
     if (*leaf || dl == 0) return 0;
     char abs[FC_PATH], up[FC_PATH], typed[FC_PATH];
-    if (expand(p->buf, typed, sizeof typed) != 0 || norm(p->dir, typed, abs, sizeof abs) != 0) return 0;
+    if (expand(p, p->buf, typed, sizeof typed) != 0 || norm(p->dir, typed, abs, sizeof abs) != 0) return 0;
     if (!strcmp(abs, "/")) return 1;
     const char *base = strrchr(abs, '/') + 1;
     snprintf(p->sel_name, sizeof p->sel_name, "%s", base);
@@ -690,6 +677,13 @@ tui_fc_state tui_filechooser_handle(tui_filechooser *fc, const tui_event *ev) {
 
 int tui_filechooser_open(tui_filechooser *fc, const char *title, tui_fc_mode mode,
                          const char *start, const char *filter) {
+    tui__fc_open_args a = { title, mode, start, filter, &tui__fc_disk };
+    return tui__filechooser_open_from(fc, &a);
+}
+
+int tui__filechooser_open_from(tui_filechooser *fc, const tui__fc_open_args *a) {
+    tui_fc_mode mode = a->mode;
+    const char *title = a->title, *start = a->start, *filter = a->filter;
     if (!fc || mode < TUI_FC_OPEN || mode > TUI_FC_SAVE) {
         errno = EINVAL;
         return -1;
@@ -704,6 +698,7 @@ int tui_filechooser_open(tui_filechooser *fc, const char *title, tui_fc_mode mod
         return -1;
     }
     fc->priv = p;
+    p->src = a->source ? *a->source : tui__fc_disk;
     p->mode = mode;
     p->sock[0] = p->sock[1] = -1;
     static const char *const titles[] = { "Open file", "Choose directory", "Save as" };
@@ -711,7 +706,7 @@ int tui_filechooser_open(tui_filechooser *fc, const char *title, tui_fc_mode mod
     p->filter = filter ? dupstr(filter) : NULL;
     char cwd[FC_PATH], dir[FC_PATH];
     const char *base = "/";
-    if (getcwd(cwd, sizeof cwd)) base = cwd;
+    if (p->src.cwd(p->src.ctx, cwd, sizeof cwd) == 0) base = cwd;
     if (!p->title || (filter && !p->filter) || norm(base, start ? start : ".", dir, sizeof dir) != 0 ||
         socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, p->sock) != 0) {
         int e = errno ? errno : ENOMEM;
@@ -781,11 +776,10 @@ static void fmt_size(off_t size, char *out, size_t n) {
     snprintf(out, n, v < 10 ? "%.1f%c" : "%.0f%c", v, unit[k]);
 }
 
-static void fmt_date(time_t t, char *out, size_t n) {
+static void fmt_date(const fc_priv *p, time_t t, char *out, size_t n) {
     struct tm tm;
     memset(&tm, 0, sizeof tm);
-    tzset();
-    localtime_r(&t, &tm);
+    p->src.local_time(p->src.ctx, t, &tm);
     strftime(out, n, "%Y-%m-%d %H:%M", &tm);
 }
 
@@ -793,7 +787,7 @@ static void draw_row(void *ctx, tui_canvas row, int index, int selected) {
     fc_priv *p = ctx;
     tui_style st = tui_scheme_style(TUI_ROLE_TEXT);
     if (selected)
-        st = tui__selection_compose(tui__selection_base(tui__colors_from_env()), st,
+        st = tui__selection_compose(tui__selection_base(tui_screen_colors(row.screen)), st,
                                     tui_style_attrs(0), 1);
     tui_canvas_clear(row, st);
     int cols = tui_canvas_cols(row);
@@ -819,7 +813,7 @@ static void draw_row(void *ctx, tui_canvas row, int index, int selected) {
         tui_canvas_put_aligned(tui_canvas_sub(row, tui_rect_make(0, sc, 1, 6)), 0, size,
                                TUI_ALIGN_RIGHT, st);
     }
-    fmt_date(e->mtime, date, sizeof date);
+    fmt_date(p, e->mtime, date, sizeof date);
     tui_canvas_put(row, 0, dc, date, st);
 }
 

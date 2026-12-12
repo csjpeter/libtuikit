@@ -216,11 +216,14 @@ This is the one mapping, in the library, and the colours are given by
 background at all (the
 .RB \(dq > \(dq
 and bold carry the selection).
-.BR tui_table_init ()
-chooses from
+Until
+.BR tui_table_set_colors ()
+sets one, the table draws for the depth of the screen it is rendered on
+.RB ( tui_screen_colors (3),
+which a new screen takes from
 .B COLORTERM
 and
-.BR TERM .
+.BR TERM ).
 The styles of the header and of the selection are fields of the table.
 .PP
 .BR tui_table_render ()

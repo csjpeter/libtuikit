@@ -70,8 +70,8 @@ Added after the first implementation (2026-10-03):
   the layout width live in `left` (negative = wrapped), as the struct cannot
   grow; `top` counts rows then; Up/Down/PgUp/PgDn move by row.
 - Menu and checklist rows (TUI-49) are drawn in the table's selection: the
-  whole row on the dark blue of the colour depth (taken from COLORTERM and
-  TERM at render time, so no struct changes), the text keeping its
+  whole row on the dark blue of the colour depth (the screen's,
+  `tui_screen_colors()`, read at render time, so no struct changes), the text keeping its
   colour, `>` in bold in the first column and the text from the third (the
   item width already counted them, so the dialog is as wide as before).
   A `focus` style other than `TUI_STYLE_SELECTION` is the program's own
@@ -106,7 +106,8 @@ Added after the first implementation (2026-10-03):
   the fill; the width is measured without the escape sequences, the keys and
   the scroll bar are those of `tui_dialog_text()`. The view lives in the
   dialog's `checked` pointer (a text dialog has no ticks), so `tui_dialog`
-  keeps its size. NO_COLOR (set, not empty) drops the text's colours and
+  keeps its size. A screen set to NO_COLOR (`tui_screen_set_no_color()`;
+  a new screen takes $NO_COLOR, set and not empty) drops the text's colours and
   keeps its attributes. `tui_dialog_set_text()` replaces the text of either
   text dialog while it is open and keeps the top line (a cursor line redrawn
   by devboard's project overview, DEV-321).
@@ -223,8 +224,17 @@ Non-goals:
 2. **Pure cores, thin I/O.** Decoding, editing, list navigation, layout and
    rendering are functions over plain data. Only `tui_term`, `tui_tty` and
    `tui_lineedit_run` touch file descriptors, and the edge module
-   `src/readfile.c` reads the file of `tui_mddoc_open_file` (TUI-165); only
-   `tui_term` installs signal handlers.
+   `src/readfile.c` reads the file of `tui_mddoc_open_file` (TUI-165) and of a
+   colour scheme; only `tui_term` installs signal handlers. What reaches the
+   terminal, the clock, files and the environment is declared in
+   `src/edge.h`, which only the edge modules include (`tty`, `term`,
+   `lineedit`, `buf`, `readfile`, `env`, `fcdisk`, the screen for its
+   defaults, and the two users of a file, `mddoc` and `scheme`); the pure
+   helpers are in `src/internal.h` (TUI-166). The environment is read through
+   one function, `tui__getenv()`: `$TERM`, `$COLORTERM` and `$NO_COLOR` once
+   by a new screen (`tui_screen_colors()`, `tui_screen_no_color()`, which
+   the widgets read from their canvas), `$XDG_CONFIG_HOME` and `$HOME` by
+   `tui_scheme_load()`, `$HOME` by the file chooser's real source.
 3. **Output to an abstract sink.** The screen renders into a byte buffer
    (`tui_buf`); the program, or `tui_term`, writes that buffer to an fd. A
    unit test feeds the same buffer to `pty_feed()` and compares the result
@@ -525,7 +535,7 @@ typedef struct { tui_color fg, bg; uint16_t attrs; } tui_style;
  * TUI_STYLE_HEADER (role header; bold white on blue by default),
  * TUI_STYLE_SELECTION (tui_selection_style(): role selection; the
  * selection of tui_table, drawn by it, tui_dialog menus and tui_fieldset
- * candidate lists for the colour depth of COLORTERM/TERM; bold reverse
+ * candidate lists for the colour depth of the screen; bold reverse
  * video is the built-in's value as a style), TUI_STYLE_ACCENT (accent; bold
  * cyan), TUI_STYLE_OK (ok; bold green), TUI_STYLE_ERROR (error; bold red),
  * TUI_STYLE_HINT (hint; yellow), TUI_STYLE_PROGRESS (progress; italic
@@ -1007,9 +1017,16 @@ widget the program routes events to first.
   - *Modes*: `TUI_FC_OPEN`, `TUI_FC_DIR`, `TUI_FC_SAVE`; the start directory
     (NULL: the current one) and a name filter (`fnmatch(3)` on files; directories
     always show) are parameters of `tui_filechooser_open`.
-  - *The background read*: a detached thread reads one directory (`opendir`,
-    `readdir`, a `stat` per entry, sorted) into a job shared by reference with
-    the dialog, so closing the dialog or moving on never waits for a stuck
+  - *The source* (TUI-166): the directory listings, the working directory,
+    the home directories and the local time come through a port,
+    `tui__fc_source` (`src/fcsource.h`). `tui_filechooser_open` gives the
+    real one, `tui__fc_disk` (`src/fcdisk.c`: `opendir`, `readdir`, a
+    `fstatat` per entry, `getcwd`, `$HOME` and the passwd entries,
+    `localtime_r`), which reads on a thread; the unit tests give their own
+    through `tui__filechooser_open_from()`: synchronous, or on a thread held
+    until the test lets it go.
+  - *The background read*: a detached thread reads one directory through the
+    source (sorted) into a job shared by reference with the dialog, so closing the dialog or moving on never waits for a stuck
     mount and the thread frees the job if it is the last holder. It wakes the
     program through `notify_fd`, one end of a `socketpair`
     (`tui_term_wait`'s extra descriptor); `poll` takes the result in, and
@@ -1161,7 +1178,12 @@ the parts so that a program cannot invent a binding.
     current directory) or `tui_mddoc_open_file(d, title, path)` (at most 16 MiB,
     `EFBIG` above; a NULL title is the file's name; relative links from its
     directory). The file is read by the edge module `src/readfile.c`; `mddoc.c`
-    is a logic module (`code-quality.conf`). Only a regular file is read (a
+    is a logic module (`code-quality.conf`). What a link does is decided by a
+    pure function, `tui__mddoc_link_action()` (TUI-166): from the target and
+    the path of the document shown alone, a section, a file (its path) or a
+    refusal (its reason); `mddoc.c` then only acts, and a file that cannot be
+    read gives `Cannot open PATH: reason` (a missing file, a directory, a
+    FIFO or device, a file past 16 MiB each say so). Only a regular file is read (a
     symbolic link to one is): it is opened with `O_NONBLOCK | O_NOCTTY` and
     `fstat()`ed before any read, so a FIFO, a device (`/dev/tty`), a socket is
     `EINVAL` and a directory `EISDIR`, and nothing waits (TUI-167).

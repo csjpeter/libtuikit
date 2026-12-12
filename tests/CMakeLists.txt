@@ -28,7 +28,7 @@ find_library(TUIKIT_UTIL_LIB util)
 # inert until a test arms them, and the raise() wrapper writes the coverage
 # counters before a signal ends a process.  Test binaries only.
 set(TUIKIT_WRAPPED malloc calloc realloc pipe fcntl tcgetattr tcsetattr
-                   poll read __read_chk write raise socketpair pthread_create opendir)
+                   poll read __read_chk write raise socketpair pthread_create)
 set(TUIKIT_WRAP_FLAGS "")
 foreach(_fn IN LISTS TUIKIT_WRAPPED)
     list(APPEND TUIKIT_WRAP_FLAGS "LINKER:--wrap=${_fn}")

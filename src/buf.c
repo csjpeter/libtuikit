@@ -4,6 +4,7 @@
 /* tui_buf: the growable output buffer. */
 
 #include "tuikit/buf.h"
+#include "edge.h"
 #include "internal.h"
 
 #include <errno.h>

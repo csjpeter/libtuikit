@@ -299,6 +299,8 @@ typedef struct {
 
 static int fx_open(Fx *f, int rows, int cols) {
     f->scr = tui_screen_new(rows, cols);
+    tui_screen_set_colors(f->scr, 256);   /* the depth the pictures are drawn for, not $TERM */
+    tui_screen_set_no_color(f->scr, 0);
     tui_buf_init(&f->buf);
     f->s = pty_open(cols, rows);
     return (f->scr && f->s) ? 0 : -1;
@@ -501,11 +503,10 @@ static void test_run_by_direct_key(void) {
 static void test_menu_256_colours_and_8_colours(void) {
     tui_keytable t;
     tui_keytable_init(&t, g_table, N_TABLE, NULL, 0);
-    char *term = getenv("TERM") ? strdup(getenv("TERM")) : NULL;
     tui_actionmenu m;
     Fx f;
     ASSERT(fx_open(&f, 12, 60) == 0, "fixtures");
-    setenv("TERM", "linux", 1);                              /* 8 colours: bold only */
+    tui_screen_set_colors(f.scr, 8);                         /* bold only */
     tui_actionmenu_open(&m, &t, "list", "x");
     fx_draw(&f, &m);
     ASSERT_EQ_INT(pty_cell_bg(f.s, 4, 13), PTY_BG_DEFAULT, "8 colours: no background");
@@ -514,9 +515,6 @@ static void test_menu_256_colours_and_8_colours(void) {
     ASSERT(strstr(d, "bold") != NULL, "8 colours: the selection is bold");
     ASSERT_EQ_STR(pty_cell_text(f.s, 4, 9), ">", "the marker is there as well");
     tui_actionmenu_free(&m);
-    if (term) setenv("TERM", term, 1);
-    else unsetenv("TERM");
-    free(term);
     fx_close(&f);
 }
 
@@ -1341,7 +1339,5 @@ static const TestCase tests[] = {
 };
 
 int main(int argc, char **argv) {
-    setenv("TERM", "xterm-256color", 1);   /* the depth the picture tests expect */
-    unsetenv("COLORTERM");
     return RUN_SUITE("actions", tests, 150, 60);
 }

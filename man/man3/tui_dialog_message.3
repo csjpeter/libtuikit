@@ -172,10 +172,12 @@ The box is sized as for
 the width is measured without the escape sequences, which take no column.
 Scrolling, the scroll bar and the closing keys are the same, and so is the
 kind.
-With the environment variable
-.B NO_COLOR
-set and not empty, the colours of the text are dropped and its attributes
-kept.
+On a screen set to NO_COLOR
+.RB ( tui_screen_set_no_color (3);
+a new screen takes it from the environment variable
+.BR NO_COLOR ,
+set and not empty), the colours of the text are dropped and its
+attributes kept.
 The view is kept in the dialog's
 .I checked
 pointer, which a text dialog has no other use for.
@@ -229,10 +231,9 @@ A menu or checklist row is drawn, when the focus is
 .BR TUI_STYLE_SELECTION ,
 in the selection of
 .BR tui_table_init (3):
-the whole row on a dark blue background (256 or 16 colours, from
-.B COLORTERM
-and
-.BR TERM ;
+the whole row on a dark blue background (256 or 16 colours, the depth of
+the screen,
+.BR tui_screen_colors (3);
 bold only on an 8 colour terminal), the text keeping its colour, and a
 bold \(aq>\(aq in the first column with the text from the third.
 Any other focus style is the program\(aqs own and is used as it is.

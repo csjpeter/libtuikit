@@ -10,7 +10,7 @@ is.
 
 | Dependency | Where | Would need |
 |---|---|---|
-| `termios`: `tcgetattr`/`tcsetattr`, raw-mode flags | `src/tty.c` (`tui_tty_raw_enter`), `src/term.c`, `src/internal.h` (`tui__make_raw`, `tui__apply_mode`) | Windows: `GetConsoleMode`/`SetConsoleMode` with the input flags cleared and virtual-terminal processing on the output. macOS, Android: none (same termios) |
+| `termios`: `tcgetattr`/`tcsetattr`, raw-mode flags | `src/tty.c` (`tui_tty_raw_enter`), `src/term.c`, `src/edge.h` (`tui__make_raw`, `tui__apply_mode`) | Windows: `GetConsoleMode`/`SetConsoleMode` with the input flags cleared and virtual-terminal processing on the output. macOS, Android: none (same termios) |
 | Window size by `ioctl(TIOCGWINSZ)` | `src/term.c`, `src/tty.c` | Windows: `GetConsoleScreenBufferInfo`, the `srWindow` rectangle (not the buffer size) |
 | Signals: `sigaction` for `SIGWINCH`, `SIGTSTP`, `SIGCONT`, `SIGTERM`, `SIGHUP`, `SIGINT`, `SIGQUIT`; `raise(SIGTSTP)` to suspend; a self-pipe (`pipe`, `fcntl`) to wake the wait | `src/term.c`, `src/tty.c` (the password prompt) | Windows: no `SIGWINCH` or `SIGTSTP`; a resize arrives as a console input record, `SetConsoleCtrlHandler` replaces the fatal signals, and suspend has no equivalent. Roughly the whole of `tui_term` |
 | `poll(2)` on descriptors, and `struct pollfd` **in the public API** (`tui_term_wait`'s extra descriptors) | `src/term.c`, `src/tty.c`, `src/lineedit.c`, `include/tuikit/term.h` | Windows: a handle-based wait, and an API change, which is a SOVERSION change |
@@ -18,7 +18,7 @@ is.
 | Output as xterm escape sequences (CUP, SGR, ED, alternate screen, DECTCEM, no-wrap, synchronized output, bracketed paste) | `src/screen.c`, `src/term.c`, `src/decoder.c` | Pure bytes, so portable to any xterm-compatible terminal. Windows needs `ENABLE_VIRTUAL_TERMINAL_PROCESSING` and a UTF-8 output code page |
 | `clock_gettime(CLOCK_MONOTONIC)` | `src/tty.c` (`tui__now_ms`) | One function: `QueryPerformanceCounter` or `timespec_get` |
 | Compiler extensions behind `#if defined(__GNUC__)`: `visibility("default")` (`TUI_API`), `format(printf)`, `cleanup` (`TUI_RAII_RAW`) | `include/tuikit/api.h`, `buf.h`, `tty.h` | Empty expansions for another compiler; the shared library would also need an export mechanism there |
-| `pthread_create` (a detached thread per directory read), `socketpair(AF_UNIX)`, `fstatat`, `opendir`/`readdir` | `src/filechooser.c` | Windows: a worker thread and a pipe of its own, `FindFirstFile`, and a handle in place of `notify_fd`. macOS, Android: none (POSIX) |
+| `pthread_create` (a detached thread per directory read), `socketpair(AF_UNIX)`; `fstatat`, `opendir`/`readdir`, `getpwnam_r`/`getpwuid_r`, `localtime_r` | `src/filechooser.c`; `src/fcdisk.c` (the chooser's real source) | Windows: a worker thread and a pipe of its own, `FindFirstFile`, and a handle in place of `notify_fd`. macOS, Android: none (POSIX) |
 | ELF shared object with a SONAME and hidden visibility | `CMakeLists.txt` | Another library format and naming |
 
 The `#ifdef`s of the code are reviewed: the `_WIN32` branches that used to be in

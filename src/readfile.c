@@ -5,7 +5,7 @@
 
 #define _POSIX_C_SOURCE 200809L
 
-#include "internal.h"
+#include "edge.h"
 
 #include <errno.h>
 #include <fcntl.h>

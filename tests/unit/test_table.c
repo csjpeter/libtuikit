@@ -100,7 +100,7 @@ static const tui_table_col g_cols[] = {
 static void make_table(tui_table *t, int colors) {
     tui_table_model m = { model_row, model_cell, (void *)g_items };
     tui_table_init(t, g_cols, 4, &m);
-    tui_table_set_colors(t, colors);
+    if (colors) tui_table_set_colors(t, colors);           /* 0: the screen's depth */
     tui_table_set_count(t, NITEMS);
 }
 
@@ -973,38 +973,32 @@ static void test_table_limits(void) {
     tui_table_cell_put(NULL, "x", TUI_STYLE_DEFAULT);
 }
 
-static void set_env(const char *name, const char *value) {
-    if (value) setenv(name, value, 1);
-    else unsetenv(name);
+/* The background of the selected row (the first under the header) as drawn. */
+static int selection_bg(Fx *f, tui_table *t) {
+    tui_table_render(t, tui_canvas_of(f->scr), TUI_STYLE_DEFAULT);
+    fx_show(f);
+    return pty_cell_bg(f->s, 1, 10);
 }
 
-static void test_table_colour_depth_from_the_environment(void) {
-    const char *oterm = getenv("TERM"), *oct = getenv("COLORTERM");
-    char saveterm[64] = "", savect[64] = "";
-    int hadterm = oterm != NULL, hadct = oct != NULL;
-    if (oterm) snprintf(saveterm, sizeof(saveterm), "%s", oterm);
-    if (oct) snprintf(savect, sizeof(savect), "%s", oct);
-    static const struct { const char *term, *ct; int want; const char *what; } cases[] = {
-        { "xterm", "truecolor", 256, "COLORTERM set" },
-        { "xterm-256color", NULL, 256, "256color" },
-        { "xterm", NULL, 16, "xterm: 16" },
-        { "screen", "", 16, "an empty COLORTERM does not count" },
-        { "linux", NULL, 8, "the console: 8" },
-        { "dumb", NULL, 8, "dumb" },
-        { "ansi", NULL, 8, "ansi" },
-        { "vt100", NULL, 8, "vt100" },
-        { "", NULL, 8, "empty TERM" },
-        { NULL, NULL, 8, "no TERM" },
-    };
-    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-        set_env("TERM", cases[i].term);
-        set_env("COLORTERM", cases[i].ct);
-        tui_table t;
-        tui_table_init(&t, g_cols, 4, NULL);
-        ASSERT_EQ_INT(t.colors, cases[i].want, cases[i].what);
+/* The table draws for the screen's colour depth until it is given its own. */
+static void test_table_colour_depth_from_the_screen(void) {
+    static const int depth[] = { 16, 8, 256 }, bg[] = { PTY_BG_BLUE, PTY_BG_DEFAULT, PTY_COLOR_IDX(17) };
+    tui_table t;
+    make_table(&t, 0);
+    Fx f;
+    ASSERT(fx_open(&f, 8, 40) == 0, "fixtures");
+    for (int i = 0; i < 3; i++) {
+        tui_screen_set_colors(f.scr, depth[i]);
+        ASSERT_EQ_INT(selection_bg(&f, &t), bg[i], "the screen's depth");
     }
-    set_env("TERM", hadterm ? saveterm : NULL);
-    set_env("COLORTERM", hadct ? savect : NULL);
+    ASSERT_EQ_INT(t.colors, 0, "the table has no depth of its own");
+    tui_table_set_colors(&t, 16);
+    tui_screen_set_colors(f.scr, 8);
+    ASSERT_EQ_INT(selection_bg(&f, &t), PTY_BG_BLUE, "the table's own depth wins");
+    t.colors = 0;
+    t.selection = tui_style_make(TUI_COLOR_DEFAULT, TUI_RED, 0);
+    ASSERT_EQ_INT(selection_bg(&f, &t), PTY_BG_RED, "a selection the program set is kept");
+    fx_close(&f);
 }
 
 /* ── Marked rows ────────────────────────────────────────────────────── */
@@ -1595,7 +1589,7 @@ static const TestCase tests[] = {
     TEST_CASE(test_table_counters_message_and_single_row),
     TEST_CASE(test_table_plain_text),
     TEST_CASE(test_table_limits),
-    TEST_CASE(test_table_colour_depth_from_the_environment),
+    TEST_CASE(test_table_colour_depth_from_the_screen),
     TEST_CASE(test_table_marks_space_and_iteration),
     TEST_CASE(test_table_marks_follow_the_row_id),
     TEST_CASE(test_table_marks_drawn),
