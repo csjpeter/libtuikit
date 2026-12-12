@@ -159,7 +159,7 @@ typedef struct tui_table {
     int                   ncols;
     tui_table_model       model;
     unsigned              flags;    /**< TUI_TABLE_* */
-    int                   colors;   /**< 8, 16 or 256 (tui_table_set_colors); 0: the screen's */
+    int                   colors;   /**< 8, 16 or 256 (tui_table_set_colors) */
     tui_style             header;   /**< header row; default bold */
     tui_style             selection;/**< the cursor row's base (see tui_table_set_colors) */
     const char           *message;  /**< shown instead of the rows when set */
@@ -169,9 +169,10 @@ typedef struct tui_table {
 
 /**
  * @brief A table of @p ncols columns (not copied: they must outlive the
- *        table) over @p model.  The selection is drawn for the colour
- *        depth of the screen rendered on (tui_screen_colors()) until
- *        tui_table_set_colors() sets one.
+ *        table) over @p model.  The selection is the one @p colors-aware
+ *        style of tui_table_set_colors(), from $TERM and $COLORTERM.
+ *        The depth is the one a new screen takes (tui_screen_colors());
+ *        the table keeps it, whatever the screen is set to later.
  */
 TUI_API void tui_table_init(tui_table *t, const tui_table_col *cols, int ncols,
                             const tui_table_model *model);

@@ -5,6 +5,7 @@
 
 #include "tuikit/table.h"
 #include "tuikit/text.h"
+#include "edge.h"
 #include "internal.h"
 
 #include <errno.h>
@@ -271,24 +272,7 @@ void tui_table_init(tui_table *t, const tui_table_col *cols, int ncols,
     t->header.attrs = (uint16_t)(t->header.attrs | TUI_ATTR_BOLD);
     t->message_style = tui_scheme_style(TUI_ROLE_TEXT);
     t->message_style.attrs = (uint16_t)(t->message_style.attrs | TUI_ATTR_DIM);
-    t->colors = 0;                    /* the screen's depth, at the first render */
-    t->selection = TUI_STYLE_DEFAULT;
-}
-
-static int is_builtin_base(tui_style st) {
-    static const int depths[] = { 8, 16, 256 };
-    if (tui_style_eq(st, TUI_STYLE_DEFAULT)) return 1;
-    for (size_t i = 0; i < sizeof depths / sizeof depths[0]; i++)
-        if (tui_style_eq(st, tui__selection_base(depths[i]))) return 1;
-    return 0;
-}
-
-/* Until tui_table_set_colors() sets a depth, the selection is drawn for
- * the screen's (tui_screen_colors()); a selection the program set itself
- * is its own and is kept. */
-static void follow_screen(tui_table *t, const tui_screen *s) {
-    if (t->colors == 0 && is_builtin_base(t->selection))
-        t->selection = tui__selection_base(tui_screen_colors(s));
+    tui_table_set_colors(t, tui__env_colors());   /* the depth a new screen takes */
 }
 
 void tui_table_free(tui_table *t) {
@@ -1009,7 +993,6 @@ int tui_table_render_row(tui_table *t, tui_canvas c, int index) {
     if (line >= tui_canvas_rows(c)) return 0;
     int widths[64], from = 0, to = 0, of = 0;
     layout(t, tui_canvas_cols(c), widths, &from, &to, &of);
-    follow_screen(t, c.screen);
     draw_row(t, row_canvas(c, line), index, index == t->lv.selected,
              tui_scheme_style(TUI_ROLE_TEXT), widths);
     return 1;
@@ -1017,7 +1000,6 @@ int tui_table_render_row(tui_table *t, tui_canvas c, int index) {
 
 void tui_table_render(tui_table *t, tui_canvas c, tui_style blank) {
     if (!t) return;
-    follow_screen(t, c.screen);
     int rows = tui_canvas_rows(c);
     if (t->message) {
         hs_set(t, hs_first(t), 0, 0);   /* no columns: nothing to scroll */

@@ -228,12 +228,13 @@ Non-goals:
    colour scheme; only `tui_term` installs signal handlers. What reaches the
    terminal, the clock, files and the environment is declared in
    `src/edge.h`, which only the edge modules include (`tty`, `term`,
-   `lineedit`, `buf`, `readfile`, `env`, `fcdisk`, the screen for its
-   defaults, and the two users of a file, `mddoc` and `scheme`); the pure
+   `lineedit`, `buf`, `readfile`, `env`, `fcdisk`, the screen and the
+   table for their defaults, and the two users of a file, `mddoc` and `scheme`); the pure
    helpers are in `src/internal.h` (TUI-166). The environment is read through
    one function, `tui__getenv()`: `$TERM`, `$COLORTERM` and `$NO_COLOR` once
    by a new screen (`tui_screen_colors()`, `tui_screen_no_color()`, which
-   the widgets read from their canvas), `$XDG_CONFIG_HOME` and `$HOME` by
+   the widgets read from their canvas) and by `tui_table_init()` (its
+   documented default, kept in the 0.3 series), `$XDG_CONFIG_HOME` and `$HOME` by
    `tui_scheme_load()`, `$HOME` by the file chooser's real source.
 3. **Output to an abstract sink.** The screen renders into a byte buffer
    (`tui_buf`); the program, or `tui_term`, writes that buffer to an fd. A

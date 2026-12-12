@@ -85,7 +85,7 @@ depth	src/tty.c	tui_tty_read_key	4	past the check when the list was made
 depth	src/tty.c	tui_tty_read_password_masked	4	past the check when the list was made
 depth	tests/pty/setting_fixture.c	main	4	past the check when the list was made
 depth	tests/unit/test_menu.c	test_format_limits	4	past the check when the list was made
-file-lines	tests/unit/test_table.c	-	1607	past the check when the list was made
+file-lines	tests/unit/test_table.c	-	1605	past the check when the list was made
 flawfinder	include/tuikit/buf.h	printf	1	past the check when the list was made
 flawfinder	include/tuikit/cmdline.h	char	3	past the check when the list was made
 flawfinder	include/tuikit/cmdline.h	open	1	past the check when the list was made

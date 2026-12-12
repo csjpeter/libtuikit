@@ -100,7 +100,7 @@ static const tui_table_col g_cols[] = {
 static void make_table(tui_table *t, int colors) {
     tui_table_model m = { model_row, model_cell, (void *)g_items };
     tui_table_init(t, g_cols, 4, &m);
-    if (colors) tui_table_set_colors(t, colors);           /* 0: the screen's depth */
+    if (colors) tui_table_set_colors(t, colors);           /* 0: the one of tui_table_init() */
     tui_table_set_count(t, NITEMS);
 }
 
@@ -980,24 +980,22 @@ static int selection_bg(Fx *f, tui_table *t) {
     return pty_cell_bg(f->s, 1, 10);
 }
 
-/* The table draws for the screen's colour depth until it is given its own. */
-static void test_table_colour_depth_from_the_screen(void) {
+/* The table takes the depth a new screen takes (tui_table_init(3): from
+ * $TERM and $COLORTERM, read by the library alone) and keeps it, whatever
+ * its screen is set to later. */
+static void test_table_colour_depth_of_a_new_screen(void) {
     static const int depth[] = { 16, 8, 256 }, bg[] = { PTY_BG_BLUE, PTY_BG_DEFAULT, PTY_COLOR_IDX(17) };
     tui_table t;
     make_table(&t, 0);
     Fx f;
     ASSERT(fx_open(&f, 8, 40) == 0, "fixtures");
-    for (int i = 0; i < 3; i++) {
-        tui_screen_set_colors(f.scr, depth[i]);
-        ASSERT_EQ_INT(selection_bg(&f, &t), bg[i], "the screen's depth");
-    }
-    ASSERT_EQ_INT(t.colors, 0, "the table has no depth of its own");
+    ASSERT_EQ_INT(t.colors, tui_screen_colors(f.scr), "the depth of a new screen");
+    int own = t.colors == 256 ? bg[2] : t.colors == 16 ? bg[0] : bg[1];
+    for (int i = 0; i < 3; i++, tui_screen_set_colors(f.scr, depth[i % 3]))
+        ASSERT_EQ_INT(selection_bg(&f, &t), own, "the table keeps its depth");
     tui_table_set_colors(&t, 16);
     tui_screen_set_colors(f.scr, 8);
-    ASSERT_EQ_INT(selection_bg(&f, &t), PTY_BG_BLUE, "the table's own depth wins");
-    t.colors = 0;
-    t.selection = tui_style_make(TUI_COLOR_DEFAULT, TUI_RED, 0);
-    ASSERT_EQ_INT(selection_bg(&f, &t), PTY_BG_RED, "a selection the program set is kept");
+    ASSERT_EQ_INT(selection_bg(&f, &t), PTY_BG_BLUE, "the depth set on the table");
     fx_close(&f);
 }
 
@@ -1589,7 +1587,7 @@ static const TestCase tests[] = {
     TEST_CASE(test_table_counters_message_and_single_row),
     TEST_CASE(test_table_plain_text),
     TEST_CASE(test_table_limits),
-    TEST_CASE(test_table_colour_depth_from_the_screen),
+    TEST_CASE(test_table_colour_depth_of_a_new_screen),
     TEST_CASE(test_table_marks_space_and_iteration),
     TEST_CASE(test_table_marks_follow_the_row_id),
     TEST_CASE(test_table_marks_drawn),
