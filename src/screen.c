@@ -14,6 +14,7 @@
  * result does not depend on how the terminal treats the space around it.
  */
 
+#include "edge.h"
 #include "internal.h"
 #include "tuikit/screen.h"
 #include "tuikit/text.h"
@@ -39,6 +40,8 @@ struct tui_screen {
     int   cur_row, cur_col, cur_visible;
     int   shown_cursor_visible;      /* -1: unknown */
     int   shown_row, shown_col;      /* where the cursor was left */
+    int   colors;                    /* 8, 16 or 256: the depth the widgets draw for */
+    int   no_color;                  /* NO_COLOR: text drops its own colours */
 };
 
 static cell blank(tui_style st) {
@@ -89,8 +92,22 @@ tui_screen *tui_screen_new(int rows, int cols) {
     s->full = 1;
     s->sync = 1;
     s->shown_cursor_visible = -1;
+    tui_screen_set_colors(s, tui__env_colors());
+    s->no_color = tui__env_no_color();
     return s;
 }
+
+void tui_screen_set_colors(tui_screen *s, int colors) {
+    if (s) s->colors = colors >= 256 ? 256 : colors >= 16 ? 16 : 8;
+}
+
+int tui_screen_colors(const tui_screen *s) { return s ? s->colors : 8; }
+
+void tui_screen_set_no_color(tui_screen *s, int no_color) {
+    if (s) s->no_color = no_color ? 1 : 0;
+}
+
+int tui_screen_no_color(const tui_screen *s) { return s ? s->no_color : 0; }
 
 void tui_screen_free(tui_screen *s) {
     if (!s) return;

@@ -449,7 +449,7 @@ static void draw_item(void *ctx, tui_canvas row, int index, int selected) {
     tui_style st = d->fill;
     if (selected) {
         if (tui__is_default_selection(d->focus))
-            st = tui__selection_compose(tui__selection_base(tui__colors_from_env()), d->fill,
+            st = tui__selection_compose(tui__selection_base(tui_screen_colors(row.screen)), d->fill,
                                         tui_style_attrs(0), 1);
         else
             st = d->focus;
@@ -626,9 +626,8 @@ void tui_dialog_render(tui_dialog *d, tui_canvas c) {
     } else if (text_rows > 0 && lines > 0) {
         tui_canvas tc = tui_canvas_sub(wide, tui_rect_make(top, 0, text_rows, inner_w + 1));
         /* NO_COLOR (no-color.org): the text's colours go, its attributes stay. */
-        const char *nc = getenv("NO_COLOR");
         if (sv)
-            tui__sgrview_draw(sv, tc, d->fill, nc && *nc);
+            tui__sgrview_draw(sv, tc, d->fill, tui_screen_no_color(c.screen));
         else
             tui_textview_render(&d->body, tc, d->fill);
     }

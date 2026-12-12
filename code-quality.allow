@@ -1,5 +1,5 @@
 # CHECK	FILE	NAME	VALUE	REASON (code-quality; a line goes when its site is repaired; no line is ever added)
-# checks: lines params depth branches file-lines symbol arrow header unused global analyzer flawfinder
+# checks: lines params depth branches file-lines symbol arrow header unused global analyzer flawfinder joined
 analyzer	src/actions.c	tui_keycode_name:out-of-bounds	1	past the check when the list was made
 analyzer	src/decoder.c	key_name:out-of-bounds	1	past the check when the list was made
 analyzer	src/fieldset.c	token_start:null-dereference	1	past the check when the list was made
@@ -16,7 +16,7 @@ branches	src/decoder.c	parse_plain	16	past the check when the list was made
 branches	src/decoder.c	tilde_key	20	past the check when the list was made
 branches	src/decoder.c	tui_event_name	17	past the check when the list was made
 branches	src/dialog.c	tui_dialog_handle	72	past the check when the list was made
-branches	src/dialog.c	tui_dialog_render	118	past the check when the list was made
+branches	src/dialog.c	tui_dialog_render	117	past the check when the list was made
 branches	src/fieldset.c	tui_dialog_form_render	23	past the check when the list was made
 branches	src/fieldset.c	tui_fieldset_handle	40	past the check when the list was made
 branches	src/fieldset.c	tui_fieldset_render	29	past the check when the list was made
@@ -75,7 +75,6 @@ branches	tests/pty/viewdoc_fixture.c	main	18	past the check when the list was ma
 depth	src/decoder.c	tui_decoder_next	4	past the check when the list was made
 depth	src/dialog.c	tui_dialog_handle	4	past the check when the list was made
 depth	src/dialog.c	tui_dialog_render	4	past the check when the list was made
-depth	src/filechooser.c	job_main	4	past the check when the list was made
 depth	src/htmlrender.c	end_ent	4	past the check when the list was made
 depth	src/htmlrender.c	parse	4	past the check when the list was made
 depth	src/htmlrender.c	table_out	5	past the check when the list was made
@@ -86,7 +85,7 @@ depth	src/tty.c	tui_tty_read_key	4	past the check when the list was made
 depth	src/tty.c	tui_tty_read_password_masked	4	past the check when the list was made
 depth	tests/pty/setting_fixture.c	main	4	past the check when the list was made
 depth	tests/unit/test_menu.c	test_format_limits	4	past the check when the list was made
-file-lines	tests/unit/test_table.c	-	1613	past the check when the list was made
+file-lines	tests/unit/test_table.c	-	1605	past the check when the list was made
 flawfinder	include/tuikit/buf.h	printf	1	past the check when the list was made
 flawfinder	include/tuikit/cmdline.h	char	3	past the check when the list was made
 flawfinder	include/tuikit/cmdline.h	open	1	past the check when the list was made
@@ -116,18 +115,16 @@ flawfinder	src/cmdline.c	strlen	5	past the check when the list was made
 flawfinder	src/decoder.c	char	2	past the check when the list was made
 flawfinder	src/decoder.c	memcpy	2	past the check when the list was made
 flawfinder	src/dialog.c	char	4	past the check when the list was made
-flawfinder	src/dialog.c	getenv	1	past the check when the list was made
 flawfinder	src/dialog.c	memcpy	2	past the check when the list was made
 flawfinder	src/dialog.c	strlen	3	past the check when the list was made
 flawfinder	src/fieldset.c	char	3	past the check when the list was made
 flawfinder	src/fieldset.c	memcpy	4	past the check when the list was made
 flawfinder	src/fieldset.c	strlen	3	past the check when the list was made
 flawfinder	src/filechooser.c	char	32	past the check when the list was made
-flawfinder	src/filechooser.c	getenv	1	past the check when the list was made
 flawfinder	src/filechooser.c	memcpy	6	past the check when the list was made
 flawfinder	src/filechooser.c	snprintf	1	past the check when the list was made
-flawfinder	src/filechooser.c	strcpy	3	past the check when the list was made
-flawfinder	src/filechooser.c	strlen	15	past the check when the list was made
+flawfinder	src/filechooser.c	strcpy	2	past the check when the list was made
+flawfinder	src/filechooser.c	strlen	12	past the check when the list was made
 flawfinder	src/header.c	char	1	past the check when the list was made
 flawfinder	src/header.c	memcpy	1	past the check when the list was made
 flawfinder	src/header.c	strlen	2	past the check when the list was made
@@ -156,9 +153,7 @@ flawfinder	src/readfile.c	char	1	past the check when the list was made
 flawfinder	src/readfile.c	open	1	past the check when the list was made
 flawfinder	src/readfile.c	read	1	past the check when the list was made
 flawfinder	src/scheme.c	char	10	past the check when the list was made
-flawfinder	src/scheme.c	fgetc	1	past the check when the list was made
-flawfinder	src/scheme.c	fopen	1	past the check when the list was made
-flawfinder	src/scheme.c	getenv	2	past the check when the list was made
+flawfinder	src/scheme.c	getenv	1	past the check when the list was made
 flawfinder	src/scheme.c	memcpy	3	past the check when the list was made
 flawfinder	src/scheme.c	strcpy	2	past the check when the list was made
 flawfinder	src/scheme.c	strlen	4	past the check when the list was made
@@ -166,7 +161,6 @@ flawfinder	src/scheme.c	vsnprintf	1	past the check when the list was made
 flawfinder	src/screen.c	char	1	past the check when the list was made
 flawfinder	src/screen.c	memcpy	1	past the check when the list was made
 flawfinder	src/screen.c	strlen	1	past the check when the list was made
-flawfinder	src/selection.c	getenv	2	past the check when the list was made
 flawfinder	src/selection.c	strlen	1	past the check when the list was made
 flawfinder	src/settingdialog.c	char	1	past the check when the list was made
 flawfinder	src/settingdialog.c	memcpy	2	past the check when the list was made
@@ -239,7 +233,7 @@ global	src/tty.c	g_pw_prev	1	past the check when the list was made
 global	src/tty.c	g_pw_saved	1	past the check when the list was made
 lines	src/decoder.c	parse_csi	98	past the check when the list was made
 lines	src/dialog.c	tui_dialog_handle	119	past the check when the list was made
-lines	src/dialog.c	tui_dialog_render	231	past the check when the list was made
+lines	src/dialog.c	tui_dialog_render	230	past the check when the list was made
 lines	src/filechooser.c	activate	81	past the check when the list was made
 lines	src/htmlrender.c	end_ent	82	past the check when the list was made
 lines	src/htmlrender.c	open_tag	151	past the check when the list was made
@@ -266,8 +260,6 @@ lines	tests/unit/test_actions.c	test_help_shows_the_description	102	past the che
 lines	tests/unit/test_dialog.c	test_help	127	past the check when the list was made
 lines	tests/unit/test_faults.c	test_term_runtime_failures	85	past the check when the list was made
 lines	tests/unit/test_faults.c	test_tty_failures	140	past the check when the list was made
-lines	tests/unit/test_filechooser.c	test_faults	99	past the check when the list was made
-lines	tests/unit/test_filechooser.c	test_tilde	91	past the check when the list was made
 lines	tests/unit/test_table.c	test_table_navigation_skips_sections	104	past the check when the list was made
 lines	tests/unit/test_table.c	test_table_types_scroll_sideways	110	past the check when the list was made
 lines	tests/unit/test_textedit.c	test_soft_wrap	93	past the check when the list was made
@@ -335,17 +327,8 @@ params	tests/unit/test_table.c	want	6	past the check when the list was made
 params	tests/unit/test_tree.c	label	5	past the check when the list was made
 params	tests/unit/test_tree.c	negative_label	5	past the check when the list was made
 params	tests/unit/test_tty.c	masked	5	past the check when the list was made
-symbol	src/dialog.c	getenv	1	past the check when the list was made
 symbol	src/filechooser.c	close	1	past the check when the list was made
-symbol	src/filechooser.c	getenv	1	past the check when the list was made
-symbol	src/filechooser.c	opendir	1	past the check when the list was made
-symbol	src/filechooser.c	readdir	1	past the check when the list was made
 symbol	src/filechooser.c	recv	1	past the check when the list was made
 symbol	src/filechooser.c	send	1	past the check when the list was made
 symbol	src/filechooser.c	socketpair	1	past the check when the list was made
-symbol	src/scheme.c	fclose	1	past the check when the list was made
-symbol	src/scheme.c	fgetc	1	past the check when the list was made
-symbol	src/scheme.c	fopen	1	past the check when the list was made
-symbol	src/scheme.c	fread	1	past the check when the list was made
 symbol	src/scheme.c	getenv	1	past the check when the list was made
-symbol	src/selection.c	getenv	1	past the check when the list was made

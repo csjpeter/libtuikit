@@ -11,6 +11,7 @@
 
 #include "test_helpers.h"
 #include "faults.h"
+#include "../../src/internal.h"
 #include "tuikit/tuikit.h"
 
 #include <errno.h>
@@ -292,7 +293,6 @@ static void test_contents(void) {
     ASSERT(links > 0, "the heading");
     ASSERT_EQ_INT(tui_mdview_top(mv), links, "Enter jumps to the section");
     fx_draw(&f, &d);
-    char row[256];
     ASSERT_EQ_STR(body_row(f.s, 1), "Links", "the section on top");
     ASSERT(!pty_screen_contains(f.s, "Contents"), "the contents closed");
     press(&d, 'o');
@@ -377,8 +377,8 @@ static void test_links(void) {
     fx_draw(&f, &d);
     press_key(&d, TUI_KEY_TAB, TUI_MOD_SHIFT);
     press_key(&d, TUI_KEY_ENTER, 0);
-    ASSERT(strstr(tui_mddoc_notice(&d), "Cannot open ") && strstr(tui_mddoc_notice(&d), "missing.md"),
-           "a missing file says so");
+    ASSERT(strstr(tui_mddoc_notice(&d), "Cannot open ") && strstr(tui_mddoc_notice(&d), "missing.md: No such file"),
+           "a missing file says so, with the cause");
     ASSERT_EQ_STR(ends(tui_mddoc_path(&d), "/guide.md"), "yes", "and stays");
     press_key(&d, TUI_KEY_TAB, TUI_MOD_SHIFT);
     press_key(&d, TUI_KEY_ENTER, 0);
@@ -576,10 +576,15 @@ static void test_special_files_and_paths(void) {
     snprintf(p, sizeof p, "%s/dev.md", dir);
     ASSERT_EQ_INT(symlink("/dev/null", p), 0, "a symlink to a character device");
     put_file(dir, "b.md", "# B\n\nThe other one.\n");
+    snprintf(p, sizeof p, "%s/e.md", dir);
+    ASSERT_EQ_INT(mkdir(p, 0700), 0, "a directory named .md");
+    put_file(dir, "big.md", "");
+    snprintf(p, sizeof p, "%s/big.md", dir);
+    ASSERT_EQ_INT(truncate(p, (16 << 20) + 1), 0, "a file past 16 MiB");
     snprintf(p, sizeof p, "%s/c.md", dir);
     ASSERT_EQ_INT(symlink("b.md", p), 0, "a symlink to a regular file");
     put_file(dir, "a.md",
-             "# A\n\n[p](pipe.md)\n\n[d](dev.md)\n\n[abs](/etc/passwd.md)\n\n"
+             "# A\n\n[p](pipe.md)\n\n[d](dev.md)\n\n[e](e.md)\n\n[big](big.md)\n\n[abs](/etc/passwd.md)\n\n"
              "[up](../../etc/x.md)\n\n[mid](sub/../b.md)\n\n[ok](c.md)\n");
 
     tui_mddoc d;
@@ -598,10 +603,12 @@ static void test_special_files_and_paths(void) {
     ASSERT(fx_open(&f, 24, 60) == 0, "fixtures");
     fx_draw(&f, &d);
     const char *n = follow_next(&d);
-    ASSERT(strstr(n, "Cannot open ") && strstr(n, "/pipe.md"), "a link to a FIFO: a notice, no wait");
+    ASSERT(strstr(n, "Cannot open ") && strstr(n, "/pipe.md: Invalid argument"), "a link to a FIFO: a notice, no wait");
     ASSERT_EQ_STR(ends(tui_mddoc_path(&d), "/a.md"), "yes", "and stays");
     n = follow_next(&d);
-    ASSERT(strstr(n, "Cannot open ") && strstr(n, "/dev.md"), "a link to a device: a notice");
+    ASSERT(strstr(n, "Cannot open ") && strstr(n, "/dev.md: Invalid argument"), "a link to a device: a notice");
+    ASSERT(strstr(follow_next(&d), "/e.md: Is a directory") != NULL, "a directory says so");
+    ASSERT(strstr(follow_next(&d), "/big.md: File too large") != NULL, "a file past 16 MiB says so");
     ASSERT_EQ_STR(follow_next(&d), "Outside the document's directory: /etc/passwd.md", "absolute");
     ASSERT_EQ_STR(follow_next(&d), "Outside the document's directory: ../../etc/x.md", "../");
     ASSERT_EQ_STR(follow_next(&d), "Outside the document's directory: sub/../b.md", ".. inside");
@@ -613,12 +620,49 @@ static void test_special_files_and_paths(void) {
     fx_close(&f);
     tui_mddoc_free(&d);
 
-    const char *names[] = {"pipe.md", "dev.md", "b.md", "c.md", "a.md"};
+    const char *names[] = {"pipe.md", "dev.md", "b.md", "c.md", "a.md", "big.md"};
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
         snprintf(p, sizeof p, "%s/%s", dir, names[i]);
         ASSERT_EQ_INT(unlink(p), 0, names[i]);
     }
+    snprintf(p, sizeof p, "%s/e.md", dir);
+    ASSERT_EQ_INT(rmdir(p), 0, "e.md");
     ASSERT_EQ_INT(rmdir(dir), 0, "the scratch directory removed");
+}
+
+/* The decision of a link, from its target and the document's path alone (TUI-166). */
+static void test_link_decision(void) {
+    static const struct {
+        const char *target, *doc;
+        tui__link_kind kind;
+        const char *reason, *path, *anchor;
+    } cases[] = {
+        { "#intro", "docs/a.md", TUI__LINK_SECTION, NULL, NULL, "intro" },
+        { "#", "docs/a.md", TUI__LINK_SECTION, NULL, NULL, "" },
+        { "b.md", "docs/a.md", TUI__LINK_FILE, NULL, "docs/b.md", NULL },
+        { "sub/c.MD#part", "/abs/a.md", TUI__LINK_FILE, NULL, "/abs/sub/c.MD", "part" },
+        { "b.md#", "a.md", TUI__LINK_FILE, NULL, "b.md", NULL },
+        { "b.md", NULL, TUI__LINK_FILE, NULL, "b.md", NULL },
+        { "https://example.org/x.md", "a.md", TUI__LINK_REFUSED, "Not a local file", NULL, NULL },
+        { "mailto:x@example.org", "a.md", TUI__LINK_REFUSED, "Not a local file", NULL, NULL },
+        { "image.png", "a.md", TUI__LINK_REFUSED, "Not a Markdown file", NULL, NULL },
+        { ".md", "a.md", TUI__LINK_REFUSED, "Not a Markdown file", NULL, NULL },
+        { "/etc/x.md", "a.md", TUI__LINK_REFUSED, "Outside the document's directory", NULL, NULL },
+        { "sub/../b.md", "a.md", TUI__LINK_REFUSED, "Outside the document's directory", NULL, NULL },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        tui__link_action a;
+        ASSERT_EQ_INT(tui__mddoc_link_action(cases[i].target, cases[i].doc, &a), 0, cases[i].target);
+        ASSERT_EQ_INT(a.kind, cases[i].kind, cases[i].target);
+        ASSERT_EQ_STR(a.reason ? a.reason : "-", cases[i].reason ? cases[i].reason : "-", cases[i].target);
+        ASSERT_EQ_STR(a.path ? a.path : "-", cases[i].path ? cases[i].path : "-", cases[i].target);
+        ASSERT_EQ_STR(a.anchor ? a.anchor : "-", cases[i].anchor ? cases[i].anchor : "-", cases[i].target);
+        free(a.path);
+    }
+    tui__link_action a;
+    fault_arm(F_MALLOC, 0, 1, ENOMEM);
+    ASSERT_EQ_INT(tui__mddoc_link_action("b.md", "a.md", &a), -1, "no memory for the path");
+    fault_reset();
 }
 
 /* ── failures ──────────────────────────────────────────────────────── */
@@ -701,6 +745,7 @@ static const TestCase tests[] = {
     TEST_CASE(test_quit_and_events),
     TEST_CASE(test_arguments),
     TEST_CASE(test_special_files_and_paths),
+    TEST_CASE(test_link_decision),
     TEST_CASE(test_failures),
 };
 

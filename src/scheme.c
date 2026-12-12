@@ -3,6 +3,7 @@
 /* Created: 2026-10-22 */
 /* Colour schemes: the built-in styles of the roles, the scheme file parser and the search. */
 
+#include "edge.h"
 #include "internal.h"
 #include "tuikit/scheme.h"
 
@@ -283,30 +284,26 @@ static int join(char *out, size_t cap, const char *a, const char *b, const char 
     return (n < 0 || (size_t)n >= cap) ? -1 : 0;
 }
 
-/* Reads a file whole into @p buf.  1 read, 0 when it does not exist, -1
- * when it is there and could not be read (a problem is noted). */
+/* Reads a file whole into @p buf (SCHEME_MAX_BYTES + 1 bytes) through the
+ * one file reader of the library.  1 read, 0 when it does not exist, -1
+ * when it is there and could not be read (a problem is noted, with the
+ * cause). */
 static int read_file(const char *path, char *buf, tui_scheme_report *rep) {
-    FILE *f = fopen(path, "r");
-    if (!f) {
-        if (errno == ENOENT) return 0;
-        note(rep, path, 0, "cannot open: %s", strerror(errno));
-        return -1;
-    }
-    size_t n = fread(buf, 1, SCHEME_MAX_BYTES, f);
-    int bad = ferror(f);
+    tui_buf b;
+    tui_buf_init(&b);
+    int rc = tui__read_file(path, SCHEME_MAX_BYTES, &b);
     int err = errno;
-    int more = !bad && n == SCHEME_MAX_BYTES && fgetc(f) != EOF;
-    fclose(f);
-    if (bad) {
-        note(rep, path, 0, "cannot read: %s", strerror(err));
-        return -1;
-    }
-    if (more) {
+    if (rc == 0) snprintf(buf, SCHEME_MAX_BYTES + 1, "%s", b.data ? b.data : "");
+    tui_buf_free(&b);
+    if (rc == 0) return 1;
+    if (err == ENOENT) return 0;
+    if (err == EFBIG)
         note(rep, path, 0, "file too long");
-        return -1;
-    }
-    buf[n] = 0;
-    return 1;
+    else if (err == EISDIR || err == EINVAL || err == EIO)
+        note(rep, path, 0, "cannot read: %s", strerror(err));
+    else
+        note(rep, path, 0, "cannot open: %s", strerror(err));
+    return -1;
 }
 
 static int name_ok(const char *name) {
@@ -390,12 +387,18 @@ done:
     return rep->problems;
 }
 
+/* The one getenv(3) of the library (src/edge.h): beside the scheme's own
+ * lookup, the edge that has always read the environment. */
+const char *tui__getenv(const char *name) {
+    return getenv(name);
+}
+
 int tui_scheme_load(tui_scheme *sc, const char *name, tui_scheme_report *rep) {
     tui_scheme_report local;
     char user[PATH_BYTES];
     scheme_dirs d = { NULL, "/etc/tuikit", TUIKIT_SCHEME_DIR };
-    const char *xdg = getenv("XDG_CONFIG_HOME");
-    const char *home = getenv("HOME");
+    const char *xdg = tui__getenv("XDG_CONFIG_HOME");
+    const char *home = tui__getenv("HOME");
     if (!rep) rep = &local;
     rep->problems = 0;
     rep->first[0] = 0;

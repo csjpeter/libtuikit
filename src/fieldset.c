@@ -281,7 +281,7 @@ int tui_fieldset_render(tui_fieldset *f, tui_canvas c) {
                 /* The palette's selection is the table's: dark blue over
                  * the item row and '>' where the others have blanks. */
                 if (chosen && tui__is_default_selection(st))
-                    st = tui__selection_compose(tui__selection_base(tui__colors_from_env()),
+                    st = tui__selection_compose(tui__selection_base(tui_screen_colors(c.screen)),
                                                 f->value_style, TUI_STYLE_DEFAULT, 1);
                 const char *shown = f->cand[k].label ? f->cand[k].label : f->cand[k].text;
                 tui_canvas item = tui_canvas_sub(line, tui_rect_make(0, label_w, 1, cols - label_w));

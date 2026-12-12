@@ -13,19 +13,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include <termios.h>
-
-/* The raw-mode transformation of a termios state, as tui_tty_raw_enter(3)
- * documents it.  Used by tui_tty and tui_term alike. */
-void tui__make_raw(struct termios *t, unsigned flags);
-
-/* Applies @p want and reads it back; the terminal accepted it only if the
- * flags we changed read back as requested.  0, or -1 with errno (EIO when
- * the terminal silently ignored part of the change). */
-int tui__apply_mode(int fd, const struct termios *want);
-
-/* write(2) of all @p n bytes, retrying on EINTR and polling on EAGAIN. */
-int tui__write_all(int fd, const void *p, size_t n);
+/* What reaches the terminal, the clock, the files and the environment is
+ * declared in src/edge.h, for the edge modules alone; this header holds the
+ * pure helpers every module may use. */
 
 /* Whether @p cp is a bidirectional control (U+061C, U+200E/F,
  * U+202A..202E, U+2066..2069): text drawn from an untrusted source drops
@@ -50,9 +40,6 @@ int tui__sgr_width(const char *s);
 int tui__dialog_quickmenu(struct tui_dialog *d, const char *title, const char *const *items, int n,
                           int selected);
 
-/* Milliseconds of a monotonic clock. */
-int64_t tui__now_ms(void);
-
 /* How long a read loop may poll, given the time as an input (no clock read).
  * @p pending_since is when the held, incomplete sequence last grew (-1: none
  * is held), @p delay_ms the ESC delay, @p deadline the end of the caller's own
@@ -71,9 +58,12 @@ void tui__sgrview_draw(struct tui_sgrview *sv, tui_canvas c, tui_style st, int m
  * "Palette" and "Lists"), drawn by the table, the dialog menus and the
  * fieldset's candidate lists alike (src/selection.c). */
 
-/* The colour depth the terminal advertises: 256, 16 or 8, from COLORTERM
- * and TERM. */
-int tui__colors_from_env(void);
+/* The colour depth a terminal advertises by the values of $TERM and
+ * $COLORTERM (either NULL when unset): 256 with any COLORTERM or a TERM
+ * ending in "256color", 8 for no TERM, dumb, linux, ansi and vt*, else 16.
+ * A pure function: the environment is read once, by the screen
+ * (tui_screen_colors(3)). */
+int tui__colors_of(const char *term, const char *colorterm);
 
 /* The selection's base for a colour depth: a dark blue background at 256
  * and 16 colours, bold at 8. */
@@ -144,11 +134,22 @@ static inline int tui__page(int rows) { return rows > 2 ? rows - 2 : 1; }
 #include "tuikit/buf.h"
 int tui__md_inline_plain(const char *s, size_t n, tui_buf *out);
 
-/* The whole file @p path appended to @p out, when it holds at most @p max
- * bytes.  0, or -1 with errno (EFBIG over @p max, ENOMEM, or what open(2)
- * and read(2) say: EISDIR for a directory); the edge module of the
- * document box (src/readfile.c). */
-int tui__read_file(const char *path, size_t max, tui_buf *out);
+/* What following the link @p target of a document box does, decided from
+ * the target and the path of the document shown (@p doc_path; NULL for a
+ * text) alone: no file is read (src/mddoc.c).  A "#name" target is a
+ * section of the document; a URL, a file that is not Markdown (".md") and a
+ * path that leaves the document's directory (absolute, or with a "..") are
+ * refused with the reason; any other is a file, its path taken from the
+ * directory of @p doc_path, with the section after its '#' (or none).
+ * 0, or -1 with errno ENOMEM. */
+typedef enum { TUI__LINK_SECTION, TUI__LINK_FILE, TUI__LINK_REFUSED } tui__link_kind;
+typedef struct {
+    tui__link_kind kind;
+    const char    *reason;   /* REFUSED: "Not a local file", "Not a Markdown file", ... */
+    char          *path;     /* FILE: malloc'd, the caller's to free */
+    const char    *anchor;   /* SECTION, FILE: the section's name (in the target), or NULL */
+} tui__link_action;
+int tui__mddoc_link_action(const char *target, const char *doc_path, tui__link_action *out);
 
 /* tui_scheme_load() with the three directories given, for the tests. */
 #include "tuikit/scheme.h"

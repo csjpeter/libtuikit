@@ -53,6 +53,8 @@ typedef struct { tui_screen *scr; tui_buf buf; PtySession *s; } Fx;
 
 static int fx_open(Fx *f, int rows, int cols) {
     f->scr = tui_screen_new(rows, cols);
+    tui_screen_set_colors(f->scr, 256);   /* the depth the pictures are drawn for, not $TERM */
+    tui_screen_set_no_color(f->scr, 0);
     tui_buf_init(&f->buf);
     f->s = pty_open(cols, rows);
     return (f->scr && f->s) ? 0 : -1;
@@ -260,7 +262,5 @@ static const TestCase tests[] = {
 };
 
 int main(int argc, char **argv) {
-    setenv("TERM", "xterm-256color", 1);
-    unsetenv("COLORTERM");
     return RUN_SUITE("viewdoc", tests, 6, 60);
 }

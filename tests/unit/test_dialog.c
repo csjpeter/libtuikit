@@ -36,6 +36,8 @@ typedef struct {
 
 static int fx_open(Fx *f, int rows, int cols) {
     f->scr = tui_screen_new(rows, cols);
+    tui_screen_set_colors(f->scr, 256);   /* the depth the pictures are drawn for, not $TERM */
+    tui_screen_set_no_color(f->scr, 0);
     tui_buf_init(&f->buf);
     f->s = pty_open(cols, rows);
     return (f->scr && f->s) ? 0 : -1;
@@ -503,24 +505,21 @@ static void test_text_styled(void) {
     fx_close(&f);
 }
 
-/* NO_COLOR (set, not empty): the text keeps its attributes, not its colours. */
+/* A screen set to NO_COLOR: the text keeps its attributes, not its colours. */
 static void test_text_styled_no_color(void) {
     tui_dialog d;
     tui_dialog_text_styled(&d, "Text", "\x1b[1;31;44mred\x1b[0m\nplain");
     Fx f;
     ASSERT(fx_open(&f, 7, 20) == 0, "fixtures");
-    setenv("NO_COLOR", "1", 1);
+    tui_screen_set_no_color(f.scr, 1);
     fx_draw(&f, &d);
     ASSERT_EQ_INT(pty_cell_fg(f.s, 2, 6), PTY_FG_DEFAULT, "NO_COLOR: no foreground");
     ASSERT_EQ_INT(pty_cell_bg(f.s, 2, 6), PTY_BG_DEFAULT, "NO_COLOR: no background");
     ASSERT_EQ_INT(pty_cell_attr(f.s, 2, 6), PTY_ATTR_BOLD, "NO_COLOR: bold stays");
-    setenv("NO_COLOR", "", 1);
-    fx_draw(&f, &d);
-    ASSERT_EQ_INT(pty_cell_fg(f.s, 2, 6), 31, "an empty NO_COLOR is no NO_COLOR");
-    ASSERT_EQ_INT(pty_cell_bg(f.s, 2, 6), 44, "its background");
-    unsetenv("NO_COLOR");
+    tui_screen_set_no_color(f.scr, 0);
     fx_draw(&f, &d);
     ASSERT_EQ_INT(pty_cell_fg(f.s, 2, 6), 31, "colour without NO_COLOR");
+    ASSERT_EQ_INT(pty_cell_bg(f.s, 2, 6), 44, "its background");
     tui_dialog_free(&d);
     fx_close(&f);
 }
@@ -720,26 +719,15 @@ static void test_help(void) {
     fx_close(&f);
 }
 
-static void set_env(const char *name, const char *value) {
-    if (value) setenv(name, value, 1);
-    else unsetenv(name);
-}
-
 /* TUI-49: the selection of a menu follows the colour depth like the
  * table's, and a focus style the program set is its own choice. */
 static void test_menu_selection_depth_and_own_style(void) {
     static const char *const items[] = { "Open", "Quit" };
-    const char *oterm = getenv("TERM"), *oct = getenv("COLORTERM");
-    char saveterm[64] = "", savect[64] = "";
-    int hadterm = oterm != NULL, hadct = oct != NULL;
-    if (oterm) snprintf(saveterm, sizeof(saveterm), "%s", oterm);
-    if (oct) snprintf(savect, sizeof(savect), "%s", oct);
     Fx f;
     ASSERT(fx_open(&f, 6, 30) == 0, "fixtures");
     tui_dialog d;
 
-    set_env("COLORTERM", NULL);
-    set_env("TERM", "screen");                       /* 16 colours */
+    tui_screen_set_colors(f.scr, 16);
     tui_dialog_menu(&d, "M", items, 2, 0);
     fx_draw(&f, &d);
     char desc[160];
@@ -748,7 +736,7 @@ static void test_menu_selection_depth_and_own_style(void) {
     ASSERT_EQ_STR(pty_cell_text(f.s, 2, 14), "O", "text from the third column");
     tui_dialog_free(&d);
 
-    set_env("TERM", "linux");                        /* 8 colours: bold only */
+    tui_screen_set_colors(f.scr, 8);                 /* bold only */
     tui_dialog_menu(&d, "M", items, 2, 1);
     fx_draw(&f, &d);
     ASSERT_EQ_INT(pty_cell_bg(f.s, 3, 14), PTY_BG_DEFAULT, "8 colours: no background");
@@ -759,7 +747,7 @@ static void test_menu_selection_depth_and_own_style(void) {
     tui_dialog_free(&d);
 
     /* The program's own focus style is kept, with the same layout. */
-    set_env("TERM", "xterm-256color");
+    tui_screen_set_colors(f.scr, 256);
     tui_dialog_menu(&d, "M", items, 2, 0);
     d.focus = tui_style_make(TUI_RED, TUI_COLOR_DEFAULT, TUI_ATTR_UNDERLINE);
     fx_draw(&f, &d);
@@ -769,9 +757,6 @@ static void test_menu_selection_depth_and_own_style(void) {
     ASSERT_EQ_INT(pty_cell_bg(f.s, 2, 14), PTY_BG_DEFAULT, "own style: no dark blue");
     ASSERT_EQ_STR(pty_cell_text(f.s, 2, 12), ">", "own style: same marker");
     tui_dialog_free(&d);
-
-    set_env("TERM", hadterm ? saveterm : NULL);
-    set_env("COLORTERM", hadct ? savect : NULL);
     fx_close(&f);
 }
 
@@ -919,7 +904,5 @@ static const TestCase tests[] = {
 };
 
 int main(int argc, char **argv) {
-    setenv("TERM", "xterm-256color", 1);   /* the depth the picture tests expect */
-    unsetenv("COLORTERM");
     return RUN_SUITE("dialog", tests, 50, 60);
 }

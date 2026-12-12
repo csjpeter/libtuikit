@@ -6,7 +6,8 @@
 tui_screen_new, tui_screen_free, tui_screen_resize, tui_screen_rows,
 tui_screen_cols, tui_screen_clear, tui_screen_put, tui_screen_fill,
 tui_screen_set_cursor, tui_screen_invalidate, tui_screen_set_sync,
-tui_screen_render \- a grid of styled cells and its diffing renderer
+tui_screen_render, tui_screen_set_colors, tui_screen_colors,
+tui_screen_set_no_color, tui_screen_no_color \- a grid of styled cells and its diffing renderer
 .SH SYNOPSIS
 .nf
 .B #include <tuikit/screen.h>
@@ -33,6 +34,10 @@ tui_screen_render \- a grid of styled cells and its diffing renderer
 .BI "void tui_screen_invalidate(tui_screen *" s );
 .BI "void tui_screen_set_sync(tui_screen *" s ", int " on );
 .BI "long tui_screen_render(tui_screen *" s ", tui_buf *" out );
+.BI "void tui_screen_set_colors(tui_screen *" s ", int " colors );
+.BI "int  tui_screen_colors(const tui_screen *" s );
+.BI "void tui_screen_set_no_color(tui_screen *" s ", int " no_color );
+.BI "int  tui_screen_no_color(const tui_screen *" s );
 .fi
 .SH DESCRIPTION
 A screen holds two grids of cells: the back grid, which drawing changes,
@@ -145,6 +150,39 @@ on every
 .BR TUI_EV_RESIZE ,
 even with an unchanged size: the content is cleared and the next render
 draws everything.
+.SS Colour depth and NO_COLOR
+The widgets draw for the colour depth of the screen their canvas belongs
+to: the selection of a table, a menu, a candidate list and the file
+chooser is a dark blue background at 256 colours (background 17) and at
+16 (blue), and bold alone at 8.
+.BR tui_screen_set_colors ()
+sets the depth: 256, 16 or 8, another value the nearest lower one, at
+least 8.
+A screen set to NO_COLOR
+.RB ( tui_screen_set_no_color ())
+draws text that brings its own colours (the styled text dialog of
+.BR tui_dialog_text_styled (3))
+with its attributes alone.
+.PP
+A new screen takes both from the environment, the one place the library
+reads them: a depth of 256 when
+.B COLORTERM
+is set and not empty or
+.B TERM
+ends in
+.RB \(dq 256color \(dq,
+8 when
+.B TERM
+is unset, empty,
+.BR dumb ,
+.BR linux ,
+.B ansi
+or begins with
+.BR vt ,
+else 16; NO_COLOR when
+.B NO_COLOR
+is set and not empty.
+A program that knows better, and a test, sets them.
 .SH RETURN VALUE
 .BR tui_screen_new ()
 returns the screen, or NULL with
@@ -162,6 +200,10 @@ returns the number of bytes appended (0 when nothing changed), or \-1 with
 .B ENOMEM
 when the buffer failed; the frame is then not recorded as shown and the
 next render is a full one.
+.BR tui_screen_colors ()
+returns 256, 16 or 8 (8 for NULL);
+.BR tui_screen_no_color ()
+returns 1 or 0 (0 for NULL).
 .SH SEE ALSO
 .BR tui_canvas_of (3),
 .BR tui_buf_init (3),

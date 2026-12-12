@@ -5,6 +5,7 @@
 
 #include "tuikit/table.h"
 #include "tuikit/text.h"
+#include "edge.h"
 #include "internal.h"
 
 #include <errno.h>
@@ -271,7 +272,7 @@ void tui_table_init(tui_table *t, const tui_table_col *cols, int ncols,
     t->header.attrs = (uint16_t)(t->header.attrs | TUI_ATTR_BOLD);
     t->message_style = tui_scheme_style(TUI_ROLE_TEXT);
     t->message_style.attrs = (uint16_t)(t->message_style.attrs | TUI_ATTR_DIM);
-    tui_table_set_colors(t, tui__colors_from_env());
+    tui_table_set_colors(t, tui__env_colors());   /* the depth a new screen takes */
 }
 
 void tui_table_free(tui_table *t) {

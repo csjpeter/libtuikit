@@ -220,7 +220,10 @@ and bold carry the selection).
 chooses from
 .B COLORTERM
 and
-.BR TERM .
+.BR TERM ,
+as a new screen does
+.RB ( tui_screen_colors (3)),
+and the table keeps that depth whatever its screen is set to later.
 The styles of the header and of the selection are fields of the table.
 .PP
 .BR tui_table_render ()

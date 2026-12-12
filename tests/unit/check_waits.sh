@@ -8,7 +8,6 @@
 # helper (tests/common/wait.h) is the only place that sleeps.  Accepted
 # beside it, each with its reason:
 #   functional/cap_common.h  cap_wait_for: the capability tests share no code
-#   common/faults.c          the delay of the opendir stub, a fault on demand
 # functional/result.sh holds mock suites that hang or tick on purpose; their
 # lengths are variables, and no test waits for them to end.
 #
@@ -45,7 +44,6 @@ scan() {
                 if ($0 ~ /(^|[;&|] *)[ \t]*sleep [0-9.]+/) print f ":" NR ": a fixed sleep"
                 next
             }
-            f == "common/faults.c" && /g_opendir_delay_ms \* 1000/ { next }
             /(^|[^A-Za-z0-9_])(sleep|usleep|nanosleep|clock_nanosleep) *\(/ { print f ":" NR ": a sleep" }
             /for *\(.*< *[0-9][0-9]+/ { loop = NR }
             loop && NR - loop <= 3 && /(^|[^A-Za-z0-9_])(poll|select|usleep|nanosleep) *\(/ {

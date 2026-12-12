@@ -4,7 +4,7 @@
 # The build, test, install and package definition of libtuikit.
 
 cmake_minimum_required(VERSION 3.20)
-project(libtuikit VERSION 0.3.2 LANGUAGES C)
+project(libtuikit VERSION 0.3.3 LANGUAGES C)
 
 # ---------------------------------------------------------------------------
 # Version
@@ -134,6 +134,8 @@ set(TUIKIT_SOURCES
     src/mdview.c
     src/mddoc.c
     src/readfile.c
+    src/env.c
+    src/fcdisk.c
     src/htmlrender.c
     src/sgrview.c
     src/menu.c
@@ -293,6 +295,8 @@ set(TUIKIT_MAN3_ALIASES
     tui_screen_fill:tui_screen_new tui_screen_set_cursor:tui_screen_new
     tui_screen_invalidate:tui_screen_new tui_screen_set_sync:tui_screen_new
     tui_screen_render:tui_screen_new
+    tui_screen_set_colors:tui_screen_new tui_screen_colors:tui_screen_new
+    tui_screen_set_no_color:tui_screen_new tui_screen_no_color:tui_screen_new
     tui_role_name:tui_scheme_load tui_role_from_name:tui_scheme_load
     tui_scheme_builtin:tui_scheme_load tui_scheme_defaults:tui_scheme_load
     tui_scheme_parse:tui_scheme_load tui_scheme_init:tui_scheme_load
@@ -535,6 +539,12 @@ function(tuikit_write_changelog _pkg)
 "${_pkg} (${TUIKIT_VERSION}) stable; urgency=medium
 
   * Build from git commit ${TUIKIT_GIT_COMMIT}.
+  * 0.3.3: the colour depth and NO_COLOR are properties of the screen
+    (tui_screen_set_colors, tui_screen_colors, tui_screen_set_no_color,
+    tui_screen_no_color), taken from the environment when it is made; the
+    widgets no longer read $TERM, $COLORTERM or $NO_COLOR (TUI-166).  A link
+    of tui_mddoc that cannot be opened names the cause.  Added to the
+    interface of 0.3.2, nothing removed.
   * 0.3.2: tui_mddoc, a ready Markdown document box (TUI-165): a title, a
     footer of keys, search with / n N, a contents view, links between local
     .md files and back.  Added to the interface of 0.3.1, nothing removed.

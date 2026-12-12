@@ -163,6 +163,8 @@ TUI_API int tui_dialog_text(tui_dialog *d, const char *title, const char *text);
  * NO_COLOR set and not empty, its colours are dropped and its attributes
  * kept. The dialog keeps its private view in @c checked (a text dialog has
  * no ticks), so the structure keeps its size.
+ * NO_COLOR is read once, by tui_screen_new(); tui_screen_set_no_color(3)
+ * sets it on the screen the dialog is drawn on.
  */
 TUI_API int tui_dialog_text_styled(tui_dialog *d, const char *title, const char *text);
 

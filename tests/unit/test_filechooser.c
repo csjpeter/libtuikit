@@ -6,9 +6,12 @@
 /*
  * Unit tests of tui_filechooser: the list and its order, the field and the
  * list following each other, going into and out of directories, the three
- * modes, completion, the hidden toggle and the filter, the background read
- * (made slow on purpose), the failure paths, and what is drawn -- rendered,
- * fed to libptytest's emulator, compared cell by cell.
+ * modes, completion, the hidden toggle and the filter, a read held on its
+ * thread, the failure paths, and what is drawn -- rendered, fed to
+ * libptytest's emulator, compared cell by cell.  The chooser gets the
+ * suite's own source (TUI-166): the test tree read at once, without a
+ * thread, a home and a working directory the test sets, the time in UTC.
+ * The real source, tui__fc_disk, is tested on its own.
  */
 
 #include "fc_tree.h"
@@ -16,8 +19,10 @@
 #include "test_helpers.h"
 #include "tuikit/filechooser.h"
 #include "wait.h"
+#include "../../src/fcsource.h"
 
 #include <errno.h>
+#include <pthread.h>
 #include <pwd.h>
 #include <poll.h>
 
@@ -27,11 +32,78 @@ int g_tests_failed = 0;
 static char g_root[256];
 
 static void make_tree(void) {
-    setenv("TZ", "UTC", 1);
-    setenv("TERM", "xterm-256color", 1);
-    unsetenv("COLORTERM");
     snprintf(g_root, sizeof g_root, "%s/fc-unit-%d", TUIKIT_TEST_TMPDIR, (int)getpid());
     fc_tree_make(g_root);
+}
+
+/* ── The suite's source: a fake of tui__fc_disk ──────────────────────── */
+
+typedef struct {
+    const char     *home;       /* the caller's own home; NULL: none */
+    const char     *cwd;        /* the working directory; NULL: none */
+    int             list_err;   /* not 0: every listing fails with it */
+    int             held;       /* a reader thread waits while it is set */
+    pthread_mutex_t mu;
+    pthread_cond_t  go;
+} Fake;
+
+static Fake g_fake = { NULL, NULL, 0, 0, PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER };
+
+/* The listing of the test tree on disk, after the test let a held read go. */
+static int fake_list(void *ctx, const char *dir, tui__fc_entry **ent, int *n) {
+    Fake *fk = ctx;
+    pthread_mutex_lock(&fk->mu);
+    while (fk->held) pthread_cond_wait(&fk->go, &fk->mu);
+    int err = fk->list_err;
+    pthread_mutex_unlock(&fk->mu);
+    if (!err) return tui__fc_disk.list(NULL, dir, ent, n);
+    *ent = NULL;
+    *n = 0;
+    return err;
+}
+
+static int put(const char *what, char *out, size_t cap) {
+    return what && (size_t)snprintf(out, cap, "%s", what) < cap ? 0 : -1;
+}
+
+static int fake_cwd(void *ctx, char *out, size_t cap) {
+    return put(((Fake *)ctx)->cwd, out, cap);
+}
+
+/* The caller's own home is the test's; "root" has one of its own. */
+static int fake_home(void *ctx, const char *user, char *out, size_t cap) {
+    if (!*user) return put(((Fake *)ctx)->home, out, cap);
+    return put(strcmp(user, "root") == 0 ? "/root-of-the-fake" : NULL, out, cap);
+}
+
+static void fake_time(void *ctx, time_t t, struct tm *out) {
+    (void)ctx;
+    gmtime_r(&t, out);
+}
+
+static void hold(int on) {
+    pthread_mutex_lock(&g_fake.mu);
+    g_fake.held = on;
+    pthread_cond_broadcast(&g_fake.go);
+    pthread_mutex_unlock(&g_fake.mu);
+}
+
+static void fake_reset(void) {
+    hold(0);
+    g_fake.home = g_root;
+    g_fake.cwd = g_root;
+    g_fake.list_err = 0;
+}
+
+/* tui_filechooser_open() with the suite's source: at once, or on a thread. */
+static int open_fake(tui_filechooser *fc, tui__fc_open_args a, int threaded) {
+    tui__fc_source src = { fake_list, fake_cwd, fake_home, fake_time, &g_fake, threaded };
+    a.source = &src;
+    return tui__filechooser_open_from(fc, &a);
+}
+
+static tui__fc_open_args args(tui_fc_mode mode, const char *start) {
+    return (tui__fc_open_args){ NULL, mode, start, NULL, NULL };
 }
 
 static void drop_tree(void) {
@@ -58,7 +130,7 @@ static int read_taken_in(void *arg) {
     return !tui_filechooser_loading(fc);
 }
 
-/* Waits (at most 5 s) until the read in progress has been taken in. */
+/* Waits (at most 5 s) until the read in progress on a thread has been taken in. */
 static int settle(tui_filechooser *fc) {
     return test_wait_for(read_taken_in, fc, 5000) == 0;
 }
@@ -74,11 +146,14 @@ static int threads_ended(void) {
     return test_wait_for(no_thread_running, NULL, 5000) == 0;
 }
 
+/* Opens at @p sub of the tree (NULL: its root) with the suite's source:
+ * the listing is there when it returns. */
 static int open_at(tui_filechooser *fc, tui_fc_mode mode, const char *sub, const char *filter) {
     char dir[300];
     snprintf(dir, sizeof dir, "%s%s%s", g_root, sub ? "/" : "", sub ? sub : "");
-    if (tui_filechooser_open(fc, NULL, mode, dir, filter) != 0) return -1;
-    return settle(fc) ? 0 : -1;
+    tui__fc_open_args a = args(mode, dir);
+    a.filter = filter;
+    return open_fake(fc, a, 0);
 }
 
 typedef struct {
@@ -89,6 +164,8 @@ typedef struct {
 
 static int fx_open(Fx *f, int rows, int cols) {
     f->scr = tui_screen_new(rows, cols);
+    tui_screen_set_colors(f->scr, 256);   /* the depth the pictures are drawn for, not $TERM */
+    tui_screen_set_no_color(f->scr, 0);
     tui_buf_init(&f->buf);
     f->s = pty_open(cols, rows);
     return (f->scr && f->s) ? 0 : -1;
@@ -239,7 +316,6 @@ static void test_typing_selects_and_changes_directory(void) {
     ASSERT_EQ_INT(marked_row(&f, 24), 7, "no match: the selection stays");
     send(&fc, "\x7f\x7f\x7f\x7f");             /* Backspace x4: the leaf is gone, then 'b' */
     send(&fc, "alpha/");
-    ASSERT_EQ_INT(settle(&fc), 1, "the typed directory is read");
     char want[320];
     snprintf(want, sizeof want, "%s/alpha/", g_root);
     ASSERT_EQ_STR(tui_filechooser_dir(&fc), want, "typing a slash shows that directory");
@@ -259,7 +335,6 @@ static void test_enter_directory_and_backspace_up(void) {
     ASSERT(fx_open(&f, 24, 80) == 0, "fixtures");
     send(&fc, "\x1b[B");                       /* alpha/ */
     ASSERT_EQ_INT(send(&fc, "\r"), TUI_FC_ACTIVE, "Enter on a directory goes into it");
-    settle(&fc);
     char want[320];
     snprintf(want, sizeof want, "%s/alpha/", g_root);
     ASSERT_EQ_STR(tui_filechooser_dir(&fc), want, "now in alpha");
@@ -267,7 +342,6 @@ static void test_enter_directory_and_backspace_up(void) {
     ASSERT(has_end(row(&f, 3), want), "the field shows it");
     ASSERT(has(row(&f, 5), "../") && has(row(&f, 6), "inner.txt"), "its list");
     send(&fc, "\x7f");                         /* Backspace: up */
-    settle(&fc);
     snprintf(want, sizeof want, "%s/", g_root);
     ASSERT_EQ_STR(tui_filechooser_dir(&fc), want, "Backspace goes up");
     fx_draw(&f, &fc);
@@ -276,15 +350,13 @@ static void test_enter_directory_and_backspace_up(void) {
     send(&fc, "x\x7f");                        /* a typed name: Backspace deletes */
     ASSERT_EQ_STR(tui_filechooser_dir(&fc), want, "Backspace after a typed name edits it");
     send(&fc, "\x1b[A\r");                     /* the '..' row, Enter */
-    settle(&fc);
     ASSERT(strcmp(tui_filechooser_dir(&fc), want) != 0, "the '..' row goes up");
     snprintf(want, sizeof want, "%s/", g_root);
     fx_close(&f);
     tui_filechooser_free(&fc);
 
     /* At the root there is no '..' and Backspace stays. */
-    ASSERT_EQ_INT(tui_filechooser_open(&fc, "Root", TUI_FC_OPEN, "/", NULL), 0, "open at /");
-    settle(&fc);
+    ASSERT_EQ_INT(open_fake(&fc, args(TUI_FC_OPEN, "/"), 0), 0, "open at /");
     ASSERT_EQ_STR(tui_filechooser_dir(&fc), "/", "root");
     send(&fc, "\x7f");
     ASSERT_EQ_STR(tui_filechooser_dir(&fc), "/", "Backspace at the root stays");
@@ -293,7 +365,6 @@ static void test_enter_directory_and_backspace_up(void) {
     /* A symbolic link to a directory is a directory. */
     ASSERT_EQ_INT(open_at(&fc, TUI_FC_OPEN, NULL, NULL), 0, "open");
     send(&fc, "zlink\r");
-    settle(&fc);
     ASSERT(has(tui_filechooser_dir(&fc), "zlink/"), "a link to a directory is entered");
     tui_filechooser_free(&fc);
 }
@@ -302,9 +373,7 @@ static void test_dotdot_typed(void) {
     tui_filechooser fc;
     ASSERT_EQ_INT(open_at(&fc, TUI_FC_OPEN, "alpha", NULL), 0, "open");
     send(&fc, "../beta");
-    settle(&fc);
     send(&fc, "\r");
-    settle(&fc);
     char want[320];
     snprintf(want, sizeof want, "%s/beta/", g_root);
     ASSERT_EQ_STR(tui_filechooser_dir(&fc), want, "a typed relative path with .. is resolved");
@@ -333,7 +402,6 @@ static void test_open_mode(void) {
 
     ASSERT_EQ_INT(open_at(&fc, TUI_FC_OPEN, "beta", NULL), 0, "open in beta");
     send(&fc, "../a.txt");
-    ASSERT_EQ_INT(settle(&fc), 1, "settled");
     ASSERT_EQ_INT(send(&fc, "\r"), TUI_FC_OK, "a typed path in another directory");
     ASSERT_EQ_STR(fc.path, want, "resolved to the same file");
     tui_filechooser_free(&fc);
@@ -374,7 +442,6 @@ static void test_dir_mode(void) {
     fx_draw(&f, &fc);
     ASSERT(has_end(row(&f, 3), want), "'.' shows the directory itself");
     send(&fc, "\x1b[B\x1b[B\r");               /* alpha: go in */
-    settle(&fc);
     snprintf(want, sizeof want, "%s/alpha", g_root);
     ASSERT_EQ_INT(send(&fc, "\r"), TUI_FC_OK, "Enter on the directory shown chooses it");
     ASSERT_EQ_STR(fc.path, want, "without a trailing slash");
@@ -391,8 +458,7 @@ static void test_dir_mode(void) {
     fx_close(&f);
     tui_filechooser_free(&fc);
 
-    ASSERT_EQ_INT(tui_filechooser_open(&fc, NULL, TUI_FC_DIR, "/", NULL), 0, "root");
-    settle(&fc);
+    ASSERT_EQ_INT(open_fake(&fc, args(TUI_FC_DIR, "/"), 0), 0, "root");
     ASSERT_EQ_INT(send(&fc, "\r"), TUI_FC_OK, "the root can be chosen");
     ASSERT_EQ_STR(fc.path, "/", "as /");
     tui_filechooser_free(&fc);
@@ -434,7 +500,6 @@ static void test_save_mode(void) {
 
     ASSERT_EQ_INT(open_at(&fc, TUI_FC_SAVE, NULL, NULL), 0, "open again");
     send(&fc, "nodir/x.txt");
-    settle(&fc);
     ASSERT_EQ_INT(send(&fc, "\r"), TUI_FC_ACTIVE, "a directory that cannot be read is refused");
     fx_draw(&f, &fc);
     ASSERT(has(row(&f, 4), "cannot read: No such file or directory"), "with the reason");
@@ -461,14 +526,12 @@ static void test_save_keeps_name(void) {
     send(&fc, "\x1b[H");                               /* Home: '..' */
     send(&fc, "\x1b[B");                               /* alpha/ */
     ASSERT_EQ_INT(send(&fc, "\r"), TUI_FC_ACTIVE, "Enter on a directory enters it");
-    settle(&fc);
     snprintf(want, sizeof want, "%s/alpha/", g_root);
     ASSERT_EQ_STR(tui_filechooser_dir(&fc), want, "alpha is shown");
     fx_draw(&f, &fc);
     ASSERT(has(row(&f, 3), "alpha/report.txt"), "the name came along");
     send(&fc, "\x1b[A");                               /* '..' */
     ASSERT_EQ_INT(send(&fc, "\r"), TUI_FC_ACTIVE, "'..' goes up");
-    settle(&fc);
     snprintf(want, sizeof want, "%s/", g_root);
     ASSERT_EQ_STR(tui_filechooser_dir(&fc), want, "back");
     fx_draw(&f, &fc);
@@ -477,7 +540,6 @@ static void test_save_keeps_name(void) {
     send(&fc, "2");                                    /* edit: report.tx2 */
     send(&fc, "\x1b[H\x1b[B");
     send(&fc, "\r");                                   /* alpha/ again */
-    settle(&fc);
     fx_draw(&f, &fc);
     ASSERT(has(row(&f, 3), "alpha/report.tx2"), "an edited name is kept as typed");
     snprintf(want, sizeof want, "%s/alpha/report.tx2", g_root);
@@ -532,7 +594,6 @@ static void test_tab_completion(void) {
     fx_draw(&f, &fc);
     snprintf(want, sizeof want, "%s/alpha/", g_root);
     ASSERT(has_end(row(&f, 3), want), "one directory: completed, with a slash");
-    settle(&fc);
     ASSERT_EQ_STR(tui_filechooser_dir(&fc), want, "and shown");
     send(&fc, "\x1b[B\x1b[A\x15");
     send(&fc, "..\x7f\x7f\x7f");
@@ -591,14 +652,15 @@ static void test_hidden_toggle_and_filter(void) {
     fx_close(&f);
 }
 
-/* ── The background read ─────────────────────────────────────────────── */
+/* ── A read on its thread ────────────────────────────────────────────── */
 
-static void test_slow_read_does_not_stop_the_keys(void) {
-    fault_opendir_delay(400);
+/* The reader is held until the test lets it go: the keys work meanwhile,
+ * and only the read of the directory shown last is taken in. */
+static void test_held_read_does_not_stop_the_keys(void) {
+    fake_reset();
+    hold(1);
     tui_filechooser fc;
-    char dir[300];
-    snprintf(dir, sizeof dir, "%s", g_root);
-    ASSERT_EQ_INT(tui_filechooser_open(&fc, NULL, TUI_FC_OPEN, dir, NULL), 0, "open returns at once");
+    ASSERT_EQ_INT(open_fake(&fc, args(TUI_FC_OPEN, g_root), 1), 0, "open returns at once");
     ASSERT_EQ_INT(tui_filechooser_loading(&fc), 1, "still reading");
     Fx f;
     ASSERT(fx_open(&f, 24, 80) == 0, "fixtures");
@@ -610,6 +672,7 @@ static void test_slow_read_does_not_stop_the_keys(void) {
     ASSERT(has(row(&f, 3), "a.txt"), "the typing field works meanwhile");
     ASSERT_EQ_INT(send(&fc, "\r"), TUI_FC_ACTIVE, "Enter waits for the list");
     ASSERT_EQ_INT(tui_filechooser_poll(&fc), 0, "nothing arrived yet");
+    hold(0);
     ASSERT_EQ_INT(settle(&fc), 1, "the read ends");
     fx_draw(&f, &fc);
     ASSERT(has(row(&f, 4), "6 entries"), "the list is there");
@@ -617,25 +680,113 @@ static void test_slow_read_does_not_stop_the_keys(void) {
     ASSERT_EQ_INT(send(&fc, "\r"), TUI_FC_OK, "and now Enter chooses it");
     tui_filechooser_free(&fc);
 
-    /* Moving on from a read that has not ended, and closing with one running. */
-    ASSERT_EQ_INT(tui_filechooser_open(&fc, NULL, TUI_FC_OPEN, dir, NULL), 0, "open");
+    /* Moving on from a read that has not ended, and closing with one held. */
+    hold(1);
+    ASSERT_EQ_INT(open_fake(&fc, args(TUI_FC_OPEN, g_root), 1), 0, "open");
     send(&fc, "alpha/");
+    hold(0);
     ASSERT_EQ_INT(settle(&fc), 1, "the second read is the one taken in");
     ASSERT(has(tui_filechooser_dir(&fc), "alpha/"), "alpha");
     tui_filechooser_free(&fc);
-    ASSERT_EQ_INT(tui_filechooser_open(&fc, NULL, TUI_FC_OPEN, dir, NULL), 0, "open");
+    hold(1);
+    ASSERT_EQ_INT(open_fake(&fc, args(TUI_FC_OPEN, g_root), 1), 0, "open");
     tui_filechooser_free(&fc);                 /* the thread ends on its own */
+    hold(0);
     ASSERT(threads_ended(), "the freed dialog's reader has ended");
-    fault_reset();
     fx_close(&f);
+}
+
+/* tui_filechooser_open() reads the disk on a thread: the listing is taken
+ * in when it arrives, and a dialog freed meanwhile leaves its reader. */
+static void test_real_reader_thread(void) {
+    tui_filechooser fc;
+    ASSERT_EQ_INT(tui_filechooser_open(&fc, NULL, TUI_FC_OPEN, g_root, NULL), 0, "open");
+    ASSERT_EQ_INT(settle(&fc), 1, "the reader's listing is taken in");
+    Fx f;
+    ASSERT(fx_open(&f, 24, 80) == 0, "fixtures");
+    fx_draw(&f, &fc);
+    ASSERT(has(row(&f, 6), "alpha/"), "the tree is listed");
+    fx_close(&f);
+    tui_filechooser_free(&fc);
+    ASSERT_EQ_INT(tui_filechooser_open(&fc, NULL, TUI_FC_OPEN, g_root, NULL), 0, "open");
+    tui_filechooser_free(&fc);
+    ASSERT(threads_ended(), "the freed dialog's reader has ended");
+}
+
+/* ── The real source ─────────────────────────────────────────────────── */
+
+static const tui__fc_entry *entry_named(const tui__fc_entry *ent, int n, const char *name) {
+    for (int i = 0; i < n; i++)
+        if (strcmp(ent[i].name, name) == 0) return &ent[i];
+    return NULL;
+}
+
+static void free_entries(tui__fc_entry *ent, int n) {
+    for (int i = 0; i < n; i++) free(ent[i].name);
+    free(ent);
+}
+
+static void test_disk_listing(void) {
+    const tui__fc_source *d = &tui__fc_disk;
+    tui__fc_entry *ent;
+    int n;
+    ASSERT_EQ_INT(d->list(d->ctx, g_root, &ent, &n), 0, "the tree is listed");
+    ASSERT(entry_named(ent, n, ".") == NULL && entry_named(ent, n, "..") == NULL, "no . and ..");
+    ASSERT(entry_named(ent, n, ".dots") != NULL, "hidden names too: the chooser hides them");
+    const tui__fc_entry *e = entry_named(ent, n, "zlink");
+    ASSERT(e && e->is_dir == 1, "a link to a directory is a directory");
+    e = entry_named(ent, n, "C.TXT");
+    ASSERT(e && e->is_dir == 0 && e->size == 5 * 1024 * 1024 && e->mtime == 1767323045, "a file's facts");
+    free_entries(ent, n);
+    ASSERT_EQ_INT(d->list(d->ctx, "/nonexistent-dir-xyz/", &ent, &n), ENOENT, "a missing directory");
+    ASSERT(ent == NULL && n == 0, "nothing to free");
+    fault_arm(F_REALLOC, 0, 1, ENOMEM);
+    ASSERT_EQ_INT(d->list(d->ctx, g_root, &ent, &n), ENOMEM, "the list cannot grow");
+    fault_reset();
+    fault_arm(F_MALLOC, 1, 1, ENOMEM);
+    ASSERT_EQ_INT(d->list(d->ctx, g_root, &ent, &n), ENOMEM, "a name cannot be copied");
+    fault_reset();
+    ASSERT(ent == NULL && n == 0, "what was read is freed");
+}
+
+static void test_disk_home_cwd_and_time(void) {
+    const tui__fc_source *d = &tui__fc_disk;
+    char got[1024], want[1024];
+    ASSERT_EQ_INT(d->cwd(d->ctx, got, sizeof got), 0, "the working directory");
+    ASSERT_EQ_STR(got, getcwd(want, sizeof want), "as getcwd says");
+    ASSERT_EQ_INT(d->cwd(d->ctx, got, 2), -1, "too long for the buffer");
+    struct passwd pw, *res = NULL;
+    char pwbuf[1024];
+    ASSERT_EQ_INT(getpwuid_r(getuid(), &pw, pwbuf, sizeof pwbuf, &res), 0, "passwd entry");
+    char *home = getenv("HOME") ? strdup(getenv("HOME")) : NULL;
+    ASSERT_EQ_INT(setenv("HOME", "/the/home", 1), 0, "HOME");
+    ASSERT(d->home(d->ctx, "", got, sizeof got) == 0 && strcmp(got, "/the/home") == 0, "$HOME wins");
+    ASSERT_EQ_INT(setenv("HOME", "relative", 1), 0, "a relative HOME");
+    ASSERT(d->home(d->ctx, "", got, sizeof got) == 0 && strcmp(got, res->pw_dir) == 0, "the passwd home");
+    ASSERT_EQ_INT(home ? setenv("HOME", home, 1) : unsetenv("HOME"), 0, "HOME as it was");
+    free(home);
+    ASSERT_EQ_INT(getpwnam_r("root", &pw, pwbuf, sizeof pwbuf, &res), 0, "root's entry");
+    ASSERT(res && d->home(d->ctx, "root", got, sizeof got) == 0 && strcmp(got, res->pw_dir) == 0, "~root");
+    ASSERT_EQ_INT(d->home(d->ctx, "no-such-user-xyz", got, sizeof got), -1, "no such user");
+    ASSERT_EQ_INT(d->home(d->ctx, "root", got, 2), -1, "too long for the buffer");
+    fault_arm(F_MALLOC, 0, 1, ENOMEM);
+    ASSERT_EQ_INT(d->home(d->ctx, "root", got, sizeof got), -1, "no memory for the passwd entry");
+    fault_reset();
+    struct tm a, b;
+    time_t t = 1767323045;
+    d->local_time(d->ctx, t, &a);
+    localtime_r(&t, &b);
+    ASSERT(a.tm_year == b.tm_year && a.tm_mday == b.tm_mday && a.tm_hour == b.tm_hour &&
+           a.tm_min == b.tm_min, "the local time");
 }
 
 /* ── Failures ────────────────────────────────────────────────────────── */
 
 static void test_unreadable_and_arguments(void) {
     tui_filechooser fc;
-    ASSERT_EQ_INT(tui_filechooser_open(&fc, "Missing", TUI_FC_OPEN, "/nonexistent-dir-xyz", NULL), 0, "open");
-    ASSERT_EQ_INT(settle(&fc), 1, "settled");
+    tui__fc_open_args a = args(TUI_FC_OPEN, "/nonexistent-dir-xyz");
+    a.title = "Missing";
+    ASSERT_EQ_INT(open_fake(&fc, a, 0), 0, "open");
     Fx f;
     ASSERT(fx_open(&f, 24, 80) == 0, "fixtures");
     fx_draw(&f, &fc);
@@ -655,16 +806,19 @@ static void test_unreadable_and_arguments(void) {
     ASSERT_EQ_INT(tui_filechooser_handle(NULL, NULL), TUI_FC_CANCELLED, "handle(NULL)");
 
     /* The start directory and the filter are optional. */
-    ASSERT_EQ_INT(tui_filechooser_open(&fc, NULL, TUI_FC_OPEN, NULL, NULL), 0, "start NULL: the current directory");
-    char cwd[300];
-    ASSERT(getcwd(cwd, sizeof cwd) != NULL, "cwd");
-    ASSERT(has(tui_filechooser_dir(&fc), cwd), "it is the current directory");
-    settle(&fc);
+    g_fake.cwd = "/the-working-dir";
+    ASSERT_EQ_INT(open_fake(&fc, args(TUI_FC_OPEN, NULL), 0), 0, "start NULL: the working directory");
+    ASSERT_EQ_STR(tui_filechooser_dir(&fc), "/the-working-dir/", "it is the working directory");
     tui_event none = { .type = TUI_EV_NONE };
     ASSERT_EQ_INT(tui_filechooser_handle(&fc, &none), TUI_FC_ACTIVE, "other events");
     ASSERT_EQ_INT(tui_filechooser_handle(&fc, NULL), TUI_FC_ACTIVE, "no event");
     tui_filechooser_free(&fc);
     ASSERT_EQ_INT(tui_filechooser_handle(&fc, &none), TUI_FC_ACTIVE, "after free: nothing");
+    g_fake.cwd = NULL;
+    ASSERT_EQ_INT(open_fake(&fc, args(TUI_FC_OPEN, "rel"), 0), 0, "no working directory");
+    ASSERT_EQ_STR(tui_filechooser_dir(&fc), "/rel/", "a relative start is taken from the root");
+    tui_filechooser_free(&fc);
+    fake_reset();
 }
 
 /* A link to nothing is listed as itself; a typed path that is too long is refused. */
@@ -675,8 +829,7 @@ static void test_dangling_link_and_long_typing(void) {
     ASSERT(mkdir(dir, 0755) == 0, "the directory");
     ASSERT(symlink("/nonexistent-target-xyz", link) == 0, "the dangling link");
     tui_filechooser fc;
-    ASSERT_EQ_INT(tui_filechooser_open(&fc, NULL, TUI_FC_OPEN, dir, NULL), 0, "open");
-    ASSERT_EQ_INT(settle(&fc), 1, "settled");
+    ASSERT_EQ_INT(open_fake(&fc, args(TUI_FC_OPEN, dir), 0), 0, "open");
     Fx f;
     ASSERT(fx_open(&f, 24, 80) == 0, "fixtures");
     fx_draw(&f, &fc);
@@ -692,8 +845,7 @@ static void test_dangling_link_and_long_typing(void) {
     start[0] = '/';
     memset(start + 1, 'a', 3000);
     start[3001] = '\0';
-    ASSERT_EQ_INT(tui_filechooser_open(&fc, NULL, TUI_FC_OPEN, start, NULL), 0, "open at a long directory");
-    settle(&fc);
+    ASSERT_EQ_INT(open_fake(&fc, args(TUI_FC_OPEN, start), 0), 0, "open at a long directory");
     send(&fc, "\x15");                                   /* Ctrl-U clears the field */
     char typed[101];
     memset(typed, 'b', 100);
@@ -708,104 +860,80 @@ static void test_dangling_link_and_long_typing(void) {
     fx_close(&f);
 }
 
-static void test_faults(void) {
+/* An open that fails, and one that opens without a read: with the reason. */
+static void open_fails(fault_fn fn, int skip, int err, const char *what) {
     tui_filechooser fc;
-    fault_arm(F_CALLOC, 0, 1, ENOMEM);
-    ASSERT_EQ_INT(tui_filechooser_open(&fc, NULL, TUI_FC_OPEN, g_root, NULL), -1, "calloc fails");
-    ASSERT_EQ_INT(errno, ENOMEM, "ENOMEM");
+    fault_arm(fn, skip, 1, err);
+    ASSERT_EQ_INT(open_fake(&fc, args(TUI_FC_OPEN, g_root), 1), -1, what);
+    ASSERT_EQ_INT(errno, err, what);
     fault_reset();
-    fault_arm(F_SOCKETPAIR, 0, 1, EMFILE);
-    ASSERT_EQ_INT(tui_filechooser_open(&fc, NULL, TUI_FC_OPEN, g_root, NULL), -1, "socketpair fails");
-    ASSERT_EQ_INT(errno, EMFILE, "its errno");
+}
+
+typedef struct {
+    fault_fn    fn;
+    int         skip, err;
+    const char *reason;     /* the status row */
+} Fault;
+
+static void opens_without_read(Fx *f, Fault ft) {
+    tui_filechooser fc;
+    fault_arm(ft.fn, ft.skip, 1, ft.err);
+    ASSERT_EQ_INT(open_fake(&fc, args(TUI_FC_OPEN, g_root), 1), 0, ft.reason);
+    ASSERT_EQ_INT(tui_filechooser_loading(&fc), 0, "no read was started");
+    fx_draw(f, &fc);
+    ASSERT(has(row(f, 4), ft.reason), ft.reason);
+    tui_filechooser_free(&fc);
     fault_reset();
-    fault_arm(F_MALLOC, 0, 1, ENOMEM);
-    ASSERT_EQ_INT(tui_filechooser_open(&fc, NULL, TUI_FC_OPEN, g_root, NULL), -1, "the title cannot be copied");
-    fault_reset();
+}
+
+static void test_open_faults(void) {
+    fake_reset();
+    open_fails(F_CALLOC, 0, ENOMEM, "calloc fails");
+    open_fails(F_SOCKETPAIR, 0, EMFILE, "socketpair fails");
+    open_fails(F_MALLOC, 0, ENOMEM, "the title cannot be copied");
+    tui_filechooser fc;
     char longpath[5000];
     memset(longpath, 'x', sizeof longpath - 1);
     longpath[0] = '/';
     longpath[sizeof longpath - 1] = '\0';
-    ASSERT_EQ_INT(tui_filechooser_open(&fc, NULL, TUI_FC_OPEN, longpath, NULL), -1, "a path too long");
-    char longrel[8300];                        /* relative: the working directory and this are over the limit together */
-    memset(longrel, 'y', sizeof longrel - 1);
-    longrel[sizeof longrel - 1] = '\0';
-    ASSERT_EQ_INT(tui_filechooser_open(&fc, NULL, TUI_FC_OPEN, longrel, NULL), -1, "a relative path too long");
-
+    ASSERT_EQ_INT(open_fake(&fc, args(TUI_FC_OPEN, longpath), 0), -1, "a path too long");
+    ASSERT_EQ_INT(open_fake(&fc, args(TUI_FC_OPEN, longpath + 1), 0), -1, "a relative path too long");
     Fx f;
     ASSERT(fx_open(&f, 24, 80) == 0, "fixtures");
-    fault_arm(F_CALLOC, 1, 1, ENOMEM);         /* the second calloc: the read's job */
-    ASSERT_EQ_INT(tui_filechooser_open(&fc, NULL, TUI_FC_OPEN, g_root, NULL), 0, "open");
-    ASSERT_EQ_INT(tui_filechooser_loading(&fc), 0, "no read was started");
-    fx_draw(&f, &fc);
-    ASSERT(has(row(&f, 4), "cannot read: Cannot allocate memory"), "and it says why");
-    tui_filechooser_free(&fc);
-    fault_reset();
+    opens_without_read(&f, (Fault){ F_CALLOC, 1, ENOMEM, "cannot read: Cannot allocate memory" });   /* the job */
+    opens_without_read(&f, (Fault){ F_PTHREAD_CREATE, 0, EAGAIN, "cannot read: Resource temporarily unavailable" });
+    opens_without_read(&f, (Fault){ F_FCNTL, 0, EMFILE, "cannot read: Too many open files" });   /* its descriptor */
+    fx_close(&f);
+    ASSERT(threads_ended(), "no reader is left");
+}
 
-    fault_arm(F_PTHREAD_CREATE, 0, 1, EAGAIN);
-    ASSERT_EQ_INT(tui_filechooser_open(&fc, NULL, TUI_FC_OPEN, g_root, NULL), 0, "open");
-    ASSERT_EQ_INT(tui_filechooser_loading(&fc), 0, "no thread");
-    fx_draw(&f, &fc);
-    ASSERT(has(row(&f, 4), "cannot read: Resource temporarily unavailable"), "the reason");
-    tui_filechooser_free(&fc);
+/* Every allocation of an open in turn: it either fails or opens without a
+ * read.  The reader finds an error at once and allocates nothing. */
+static void test_every_allocation_of_an_open(void) {
+    fake_reset();
+    g_fake.list_err = EACCES;
+    tui_filechooser fc;
     fault_reset();
-
-    fault_arm(F_FCNTL, 0, 1, EMFILE);          /* the descriptor handed to the thread */
-    ASSERT_EQ_INT(tui_filechooser_open(&fc, NULL, TUI_FC_OPEN, g_root, NULL), 0, "open");
-    ASSERT_EQ_INT(tui_filechooser_loading(&fc), 0, "no read");
-    fx_draw(&f, &fc);
-    ASSERT(has(row(&f, 4), "cannot read: Too many open files"), "the reason");
-    tui_filechooser_free(&fc);
-    fault_reset();
-
-    /* The read itself: its list cannot grow, or an entry's name cannot be copied. */
-    fault_reset();
-    fault_opendir_delay(100);                  /* the read thread waits: the fault is armed after the open */
-    ASSERT_EQ_INT(tui_filechooser_open(&fc, NULL, TUI_FC_OPEN, g_root, NULL), 0, "open");
-    fault_arm(F_REALLOC, 0, 1, ENOMEM);
-    settle(&fc);
-    fx_draw(&f, &fc);
-    ASSERT(has(row(&f, 4), "cannot read: Cannot allocate memory"), "the list could not grow");
-    tui_filechooser_free(&fc);
-    fault_reset();
-    int name_failed = 0;
-    for (int skip = 0; skip < 4; skip++) {
-        fault_opendir_delay(100);
-        ASSERT_EQ_INT(tui_filechooser_open(&fc, NULL, TUI_FC_OPEN, g_root, NULL), 0, "open");
-        fault_arm(F_MALLOC, skip, 1, ENOMEM);
-        settle(&fc);
-        fx_draw(&f, &fc);
-        if (has(row(&f, 4), "cannot read: Cannot allocate memory")) name_failed++;
-        tui_filechooser_free(&fc);
-        fault_reset();
-    }
-    ASSERT(name_failed >= 1, "an entry's name could not be copied");
-
-    /* Every allocation of an open in turn: it either fails or opens without a read. */
-    fault_opendir_delay(100);                  /* the thread allocates only after the count is read */
-    fault_reset();
-    fault_opendir_delay(100);
-    ASSERT_EQ_INT(tui_filechooser_open(&fc, NULL, TUI_FC_OPEN, g_root, NULL), 0, "a clean open");
+    ASSERT_EQ_INT(open_fake(&fc, args(TUI_FC_OPEN, g_root), 1), 0, "a clean open");
     int mallocs = fault_calls(F_MALLOC);
     tui_filechooser_free(&fc);
     ASSERT(threads_ended(), "the clean open's reader has ended");
     int no_read = 0, refused = 0;
     for (int skip = 0; skip < mallocs; skip++) {
         fault_reset();
-        fault_opendir_delay(100);
         fault_arm(F_MALLOC, skip, 1, ENOMEM);
-        int rc = tui_filechooser_open(&fc, NULL, TUI_FC_OPEN, g_root, NULL);
-        if (rc != 0) {
+        if (open_fake(&fc, args(TUI_FC_OPEN, g_root), 1) != 0) {
             refused++;
         } else {
-            if (!tui_filechooser_loading(&fc)) no_read++;
+            no_read += !tui_filechooser_loading(&fc);
             tui_filechooser_free(&fc);
         }
         ASSERT(threads_ended(), "this open's reader has ended");
     }
+    fault_reset();
     ASSERT(refused >= 1, "an allocation of the open itself can fail");
     ASSERT(no_read >= 1, "and so can the one of the read: the dialog opens, without a list");
-    fault_reset();
-    fx_close(&f);
+    fake_reset();
 }
 
 /* ── Small terminals and long lists ──────────────────────────────────── */
@@ -907,20 +1035,13 @@ static void test_field_cursor_cells(void) {
 
 /* "~", "~/..." and "~user/..." are looked up as the home directory; the field keeps what was typed. */
 static void test_tilde(void) {
-    char sp[400], keys[400], want[400];
-    snprintf(sp, sizeof sp, "%s/with space", g_root);
-    ASSERT(mkdir(sp, 0755) == 0 || errno == EEXIST, "a directory with a space");
-    snprintf(want, sizeof want, "%s/with space/in side.txt", g_root);
-    FILE *fp = fopen(want, "w");
-    ASSERT(fp != NULL, "a file with a space");
-    if (fp) fclose(fp);
-    ASSERT_EQ_INT(setenv("HOME", g_root, 1), 0, "HOME");
+    fake_reset();
     tui_filechooser fc;
     ASSERT_EQ_INT(open_at(&fc, TUI_FC_OPEN, "alpha", NULL), 0, "open in alpha");
     Fx f;
     ASSERT(fx_open(&f, 24, 80) == 0, "fixtures");
+    char want[400];
     send(&fc, "\x15~/");                                 /* typing the slash shows the home */
-    ASSERT_EQ_INT(settle(&fc), 1, "settled");
     snprintf(want, sizeof want, "%s/", g_root);
     ASSERT_EQ_STR(tui_filechooser_dir(&fc), want, "~/ shows the home directory");
     fx_draw(&f, &fc);
@@ -928,15 +1049,12 @@ static void test_tilde(void) {
     send(&fc, "al\t");                                  /* completes against the home's entries */
     fx_draw(&f, &fc);
     ASSERT(has(row(&f, 3), "~/alpha/"), "Tab completes after ~/");
-    send(&fc, "\x15~");                                  /* a bare ~ completes to ~/ */
-    send(&fc, "\t");
+    send(&fc, "\x15~\t");                               /* a bare ~ completes to ~/ */
     fx_draw(&f, &fc);
     ASSERT(has(row(&f, 3), "~/"), "Tab on ~");
-    send(&fc, "\x15~\r");                                /* Enter on a bare ~ opens the home */
-    ASSERT_EQ_INT(settle(&fc), 1, "settled");
+    send(&fc, "\x15~\r");                               /* Enter on a bare ~ opens the home */
     ASSERT_EQ_STR(tui_filechooser_dir(&fc), want, "Enter on ~ opens the home directory");
-    send(&fc, "\x15~/alpha\r");                          /* Enter on a directory keeps the typed form */
-    ASSERT_EQ_INT(settle(&fc), 1, "settled");
+    send(&fc, "\x15~/alpha\r");                         /* Enter on a directory keeps the typed form */
     snprintf(want, sizeof want, "%s/alpha/", g_root);
     ASSERT_EQ_STR(tui_filechooser_dir(&fc), want, "~/alpha opens");
     fx_draw(&f, &fc);
@@ -945,55 +1063,48 @@ static void test_tilde(void) {
     ASSERT_EQ_INT(send(&fc, "inner.txt\r"), TUI_FC_OK, "a file under ~ is chosen");
     ASSERT_EQ_STR(fc.path, want, "as an absolute path");
     tui_filechooser_free(&fc);
+    fx_close(&f);
 
-    /* ~user: the caller's own login name resolves to the same home as ~ would from the passwd entry. */
     ASSERT_EQ_INT(open_at(&fc, TUI_FC_OPEN, "alpha", NULL), 0, "open again");
     send(&fc, "\x15~root/");
-    ASSERT_EQ_INT(settle(&fc), 1, "settled");
-    ASSERT(tui_filechooser_dir(&fc)[0] == '/', "~root/ is looked up");
-    ASSERT(strncmp(tui_filechooser_dir(&fc), g_root, strlen(g_root)) != 0, "and is not the HOME");
-    tui_filechooser_free(&fc);
-
-    /* A tilde with no home stays as typed: a relative name below the shown directory. */
-    ASSERT_EQ_INT(open_at(&fc, TUI_FC_OPEN, "alpha", NULL), 0, "open again");
-    send(&fc, "\x15~no-such-user-xyz/");
-    ASSERT_EQ_INT(settle(&fc), 1, "settled");
-    snprintf(want, sizeof want, "%s/alpha/~no-such-user-xyz/", g_root);
-    ASSERT_EQ_STR(tui_filechooser_dir(&fc), want, "no home: the text is taken as typed");
+    ASSERT_EQ_STR(tui_filechooser_dir(&fc), "/root-of-the-fake/", "~user/ is that user's home");
+    send(&fc, "\x15~no-such-user-xyz/");                 /* no home: a relative name below the shown directory */
+    ASSERT_EQ_STR(tui_filechooser_dir(&fc), "/root-of-the-fake/~no-such-user-xyz/", "no home: taken as typed");
     send(&fc, "\x15~no-such-user-xyz\t\r");
     ASSERT_EQ_INT(fc.state, TUI_FC_ACTIVE, "no home: nothing chosen");
-    send(&fc, "\x15\x7f");
     tui_filechooser_free(&fc);
+    g_fake.home = "/";
+    ASSERT_EQ_INT(open_at(&fc, TUI_FC_OPEN, "alpha", NULL), 0, "a home of /");
+    send(&fc, "\x15~/");
+    ASSERT_EQ_STR(tui_filechooser_dir(&fc), "/", "~/ is /");
+    tui_filechooser_free(&fc);
+    g_fake.home = "/home///";
+    ASSERT_EQ_INT(open_at(&fc, TUI_FC_OPEN, "alpha", NULL), 0, "a home with trailing slashes");
+    send(&fc, "\x15~/x");
+    ASSERT_EQ_STR(tui_filechooser_dir(&fc), "/home/", "they are dropped");
+    tui_filechooser_free(&fc);
+    fake_reset();
+}
 
-    /* A path with a space: typed, completed and chosen. */
+/* A path with a space: typed, completed and chosen. */
+static void test_name_with_a_space(void) {
+    char sp[400], want[400];
+    snprintf(sp, sizeof sp, "%s/with space", g_root);
+    ASSERT(mkdir(sp, 0755) == 0 || errno == EEXIST, "a directory with a space");
+    snprintf(want, sizeof want, "%s/with space/in side.txt", g_root);
+    FILE *fp = fopen(want, "w");
+    ASSERT(fp != NULL, "a file with a space");
+    if (fp) fclose(fp);
+    tui_filechooser fc;
     ASSERT_EQ_INT(open_at(&fc, TUI_FC_OPEN, NULL, NULL), 0, "open");
-    snprintf(keys, sizeof keys, "wi\t");
-    send(&fc, keys);
-    ASSERT_EQ_INT(settle(&fc), 1, "settled");
+    Fx f;
+    ASSERT(fx_open(&f, 24, 80) == 0, "fixtures");
+    send(&fc, "wi\t");
     send(&fc, "in\t");
     fx_draw(&f, &fc);
     ASSERT(has(row(&f, 3), "with space/in side.txt"), "Tab completes names with spaces");
-    snprintf(want, sizeof want, "%s/with space/in side.txt", g_root);
     ASSERT_EQ_INT(send(&fc, "\r"), TUI_FC_OK, "chosen");
     ASSERT_EQ_STR(fc.path, want, "the path with a space");
-    tui_filechooser_free(&fc);
-    ASSERT_EQ_INT(setenv("HOME", "/nonexistent-home-xyz", 1), 0, "HOME that is not there");
-    ASSERT_EQ_INT(open_at(&fc, TUI_FC_OPEN, NULL, NULL), 0, "open");
-    send(&fc, "\x15~/");
-    ASSERT_EQ_INT(settle(&fc), 1, "settled");
-    ASSERT_EQ_STR(tui_filechooser_dir(&fc), "/nonexistent-home-xyz/", "a missing home is listed as an error");
-    tui_filechooser_free(&fc);
-    /* No $HOME at all: the passwd entry of the caller gives the home, as in a shell. */
-    struct passwd pw, *res = NULL;
-    char pwbuf[1024];
-    ASSERT_EQ_INT(getpwuid_r(getuid(), &pw, pwbuf, sizeof pwbuf, &res), 0, "passwd entry");
-    ASSERT(res != NULL && res->pw_dir[0] == '/', "the caller has a home in passwd");
-    ASSERT_EQ_INT(unsetenv("HOME"), 0, "no HOME");
-    ASSERT_EQ_INT(open_at(&fc, TUI_FC_OPEN, NULL, NULL), 0, "open");
-    send(&fc, "\x15~/");
-    ASSERT_EQ_INT(settle(&fc), 1, "settled");
-    snprintf(want, sizeof want, "%s%s", res->pw_dir, strcmp(res->pw_dir, "/") == 0 ? "" : "/");
-    ASSERT_EQ_STR(tui_filechooser_dir(&fc), want, "~/ without HOME is the passwd home");
     tui_filechooser_free(&fc);
     fx_close(&f);
 }
@@ -1012,20 +1123,26 @@ static const TestCase tests[] = {
     TEST_CASE(test_cancel),
     TEST_CASE(test_tab_completion),
     TEST_CASE(test_hidden_toggle_and_filter),
-    TEST_CASE(test_slow_read_does_not_stop_the_keys),
+    TEST_CASE(test_held_read_does_not_stop_the_keys),
+    TEST_CASE(test_real_reader_thread),
+    TEST_CASE(test_disk_listing),
+    TEST_CASE(test_disk_home_cwd_and_time),
     TEST_CASE(test_unreadable_and_arguments),
     TEST_CASE(test_dangling_link_and_long_typing),
-    TEST_CASE(test_faults),
+    TEST_CASE(test_open_faults),
+    TEST_CASE(test_every_allocation_of_an_open),
     TEST_CASE(test_small_and_scrolling),
     TEST_CASE(test_many_entries),
     TEST_CASE(test_field_cursor_cells),
     TEST_CASE(test_tilde),
+    TEST_CASE(test_name_with_a_space),
 };
 
 int main(int argc, char **argv) {
     (void)argc;
     (void)argv;
     make_tree();
+    fake_reset();
     int rc = RUN_SUITE("filechooser", tests, 150, 120);
     drop_tree();
     return rc;

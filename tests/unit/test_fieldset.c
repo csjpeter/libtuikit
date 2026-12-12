@@ -101,6 +101,8 @@ typedef struct {
 
 static int fx_open(Fx *x, int rows, int cols) {
     x->scr = tui_screen_new(rows, cols);
+    tui_screen_set_colors(x->scr, 256);   /* the depth the pictures are drawn for, not $TERM */
+    tui_screen_set_no_color(x->scr, 0);
     tui_buf_init(&x->buf);
     x->s = pty_open(cols, rows);
     return x->scr && x->s ? 0 : -1;
@@ -258,11 +260,6 @@ static void test_completion(void) {
     fx_close(&x);
 }
 
-static void set_env(const char *name, const char *value) {
-    if (value) setenv(name, value, 1);
-    else unsetenv(name);
-}
-
 /* TUI-49: the candidate selection follows the colour depth, and a
  * cand_sel_style the program set is its own choice. */
 static void test_candidate_selection_depth_and_own_style(void) {
@@ -270,20 +267,14 @@ static void test_candidate_selection_depth_and_own_style(void) {
     compose_init(&c);
     Fx x;
     ASSERT(fx_open(&x, 8, 50) == 0, "fixtures");
-    const char *oterm = getenv("TERM"), *oct = getenv("COLORTERM");
-    char saveterm[64] = "", savect[64] = "";
-    int hadterm = oterm != NULL, hadct = oct != NULL;
-    if (oterm) snprintf(saveterm, sizeof(saveterm), "%s", oterm);
-    if (oct) snprintf(savect, sizeof(savect), "%s", oct);
     char desc[160];
 
     send(&c.f, "al\x1b[B");
-    set_env("COLORTERM", NULL);
-    set_env("TERM", "screen");                       /* 16 colours */
+    tui_screen_set_colors(x.scr, 16);
     fx_draw(&x, &c.f, 8);
     ASSERT_EQ_INT(pty_cell_bg(x.s, 1, 20), PTY_BG_BLUE, "16 colours: blue");
     ASSERT_EQ_INT(pty_cell_bg(x.s, 2, 20), PTY_BG_DEFAULT, "the other candidate: none");
-    set_env("TERM", "linux");                        /* 8 colours */
+    tui_screen_set_colors(x.scr, 8);
     fx_draw(&x, &c.f, 8);
     ASSERT_EQ_INT(pty_cell_bg(x.s, 1, 20), PTY_BG_DEFAULT, "8 colours: no background");
     pty_cell_describe(x.s, 1, 11, desc, sizeof(desc));
@@ -291,7 +282,7 @@ static void test_candidate_selection_depth_and_own_style(void) {
     ASSERT(strstr(desc, "reverse") == NULL, "8 colours: not reverse video");
     ASSERT_EQ_STR(pty_cell_text(x.s, 1, 9), ">", "the marker");
 
-    set_env("TERM", "xterm-256color");
+    tui_screen_set_colors(x.scr, 256);
     c.f.cand_sel_style = tui_style_make(TUI_GREEN, TUI_COLOR_DEFAULT, TUI_ATTR_UNDERLINE);
     fx_draw(&x, &c.f, 8);
     pty_cell_describe(x.s, 1, 11, desc, sizeof(desc));
@@ -301,8 +292,6 @@ static void test_candidate_selection_depth_and_own_style(void) {
     ASSERT_EQ_STR(pty_cell_text(x.s, 1, 9), ">", "own style: the marker");
     ASSERT_EQ_STR(pty_cell_text(x.s, 2, 9), " ", "the others: blanks");
 
-    set_env("TERM", hadterm ? saveterm : NULL);
-    set_env("COLORTERM", hadct ? savect : NULL);
     tui_fieldset_free(&c.f);
     fx_close(&x);
 }
@@ -709,7 +698,5 @@ static const TestCase tests[] = {
 };
 
 int main(int argc, char **argv) {
-    setenv("TERM", "xterm-256color", 1);   /* the depth the picture tests expect */
-    unsetenv("COLORTERM");
     return RUN_SUITE("fieldset", tests, 80, 60);
 }

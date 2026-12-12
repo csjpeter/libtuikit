@@ -171,6 +171,8 @@ typedef struct tui_table {
  * @brief A table of @p ncols columns (not copied: they must outlive the
  *        table) over @p model.  The selection is the one @p colors-aware
  *        style of tui_table_set_colors(), from $TERM and $COLORTERM.
+ *        The depth is the one a new screen takes (tui_screen_colors());
+ *        the table keeps it, whatever the screen is set to later.
  */
 TUI_API void tui_table_init(tui_table *t, const tui_table_col *cols, int ncols,
                             const tui_table_model *model);

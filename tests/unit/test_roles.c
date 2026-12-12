@@ -95,8 +95,6 @@ static int use_scheme(const char *text) {
     fputs("scheme = roles\n", f);
     fclose(f);
     setenv("XDG_CONFIG_HOME", root, 1);
-    setenv("TERM", "xterm-256color", 1);
-    unsetenv("COLORTERM");
     return tui_scheme_init();
 }
 
@@ -111,6 +109,8 @@ static int fx_open(Fx *f, int rows, int cols) {
     f->rows = rows;
     f->cols = cols;
     f->scr = tui_screen_new(rows, cols);
+    tui_screen_set_colors(f->scr, 256);   /* the depth the pictures are drawn for, not $TERM */
+    tui_screen_set_no_color(f->scr, 0);
     tui_buf_init(&f->buf);
     f->s = pty_open(cols, rows);
     return f->scr && f->s ? 0 : -1;
@@ -527,6 +527,18 @@ static void test_selection_reduced_by_depth(void) {
 
 /* ── With no scheme the widgets are what they were ──────────────────── */
 
+/* The depth $TERM and $COLORTERM advertise: a pure function; a new screen
+ * reads them once (tui_screen_colors(3)). */
+static void test_colour_depth_of_the_terminal(void) {
+    static const struct { const char *term, *ct; int want; } env[] = {
+        { "xterm", "truecolor", 256 }, { "xterm-256color", NULL, 256 }, { "xterm", NULL, 16 },
+        { "screen", "", 16 }, { "linux", NULL, 8 }, { "dumb", NULL, 8 }, { "ansi", NULL, 8 },
+        { "vt100", NULL, 8 }, { "", NULL, 8 }, { NULL, NULL, 8 },
+    };
+    for (size_t i = 0; i < sizeof(env) / sizeof(env[0]); i++)
+        ASSERT_EQ_INT(tui__colors_of(env[i].term, env[i].ct), env[i].want, env[i].term ? env[i].term : "none");
+}
+
 static void test_no_scheme_is_the_old_look(void) {
     ASSERT_EQ_INT(use_scheme("# nothing: every role built-in\n"), 0, "an empty scheme loads");
     tui_dialog d;
@@ -559,6 +571,7 @@ static const TestCase tests[] = {
     TEST_CASE(test_header),
     TEST_CASE(test_quickmenu),
     TEST_CASE(test_selection_reduced_by_depth),
+    TEST_CASE(test_colour_depth_of_the_terminal),
     TEST_CASE(test_no_scheme_is_the_old_look),
 };
 

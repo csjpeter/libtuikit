@@ -32,9 +32,6 @@ void fault_arm(fault_fn fn, int skip, int times, int err);
  * ignored part of a mode change. */
 void fault_tcgetattr_lies(int skip, int times);
 
-/* Makes every opendir() wait @p ms milliseconds first: a slow mount (0: off). */
-void fault_opendir_delay(int ms);
-
 /* @p on: every poll() with a positive timeout returns at once, as if the
  * timeout had passed (a delay such as the ESC delay, run without a clock). */
 void fault_poll_no_wait(int on);

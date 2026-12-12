@@ -11,7 +11,6 @@
 
 #include "faults.h"
 
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
@@ -36,7 +35,6 @@ int   __real_poll(struct pollfd *fds, nfds_t n, int timeout);
 ssize_t __real_read(int fd, void *buf, size_t n);
 ssize_t __real_write(int fd, const void *buf, size_t n);
 int   __real_raise(int sig);
-DIR  *__real_opendir(const char *path);
 int   __real_socketpair(int d, int t, int p, int sv[2]);
 int   __real_pthread_create(pthread_t *th, const pthread_attr_t *a, void *(*fn)(void *), void *arg);
 
@@ -56,7 +54,6 @@ typedef struct {
 } fault;
 
 static fault g_f[F_COUNT];
-static int   g_opendir_delay_ms;
 static int   g_poll_no_wait;
 static int   g_lie_skip = -1, g_lie_times;
 
@@ -75,16 +72,11 @@ void fault_reset(void) {
     memset(g_f, 0, sizeof(g_f));
     g_lie_skip = -1;
     g_lie_times = 0;
-    g_opendir_delay_ms = 0;
     g_poll_no_wait = 0;
 }
 
 void fault_poll_no_wait(int on) {
     g_poll_no_wait = on;
-}
-
-void fault_opendir_delay(int ms) {
-    g_opendir_delay_ms = ms;
 }
 
 int fault_calls(fault_fn fn) {
@@ -197,12 +189,6 @@ int __wrap_pthread_create(pthread_t *th, const pthread_attr_t *a, void *(*fn)(vo
         free(st);
     }
     return rc;
-}
-
-/* The delay is the fault (a slow mount), not a wait of a test: it stands. */
-DIR *__wrap_opendir(const char *path) {
-    if (g_opendir_delay_ms > 0) usleep((useconds_t)g_opendir_delay_ms * 1000);
-    return __real_opendir(path);
 }
 
 ssize_t __wrap_write(int fd, const void *buf, size_t n) {

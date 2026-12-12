@@ -8,6 +8,7 @@
 #include "tuikit/statusline.h"
 #include "tuikit/text.h"
 #include "tuikit/viewdoc.h"
+#include "edge.h"
 #include "internal.h"
 
 #include <errno.h>
@@ -370,6 +371,8 @@ static void drop_top(mdd *m) {
     free(m->stack[m->depth].src);
 }
 
+/* ---- the decision of a link (pure) ------------------------------------ */
+
 /* 1 when the first @p n bytes of @p target leave the document's directory:
  * an absolute path, or a ".." among its parts. */
 static int leaves_dir(const char *target, size_t n) {
@@ -383,15 +386,14 @@ static int leaves_dir(const char *target, size_t n) {
     return 0;
 }
 
-/* The new path of @p target (the part before '#', relative and inside the
- * directory), relative to the directory of the document shown; NULL with errno. */
-static char *resolve(const mdd *m, const char *target, size_t n) {
-    const char *cur = m->stack[m->depth - 1].path;
-    const char *slash = cur ? strrchr(cur, '/') : NULL;
-    size_t dn = slash ? (size_t)(slash - cur) + 1 : 0;
+/* The first @p n bytes of @p target (relative, inside the directory) as a
+ * path from the directory of @p doc_path; NULL with errno. */
+static char *resolve(const char *doc_path, const char *target, size_t n) {
+    const char *slash = doc_path ? strrchr(doc_path, '/') : NULL;
+    size_t dn = slash ? (size_t)(slash - doc_path) + 1 : 0;
     char *p = malloc(dn + n + 1);
     if (!p) return NULL;
-    if (dn) memcpy(p, cur, dn);
+    if (dn) memcpy(p, doc_path, dn);
     memcpy(p + dn, target, n);
     p[dn + n] = '\0';
     return p;
@@ -401,47 +403,72 @@ static int ends_md(const char *s, size_t n) {
     return n > 3 && s[n - 3] == '.' && (s[n - 2] | 32) == 'm' && (s[n - 1] | 32) == 'd';
 }
 
-/* 1, with the notice, when the link @p target (its path @p n bytes long)
- * is not one that opens: a URL, not Markdown, outside the directory. */
-static int refused(mdd *m, const char *target, size_t n) {
-    const char *why = NULL;
-    if (strstr(target, "://") || !strncmp(target, "mailto:", 7)) why = "Not a local file: ";
-    else if (!ends_md(target, n)) why = "Not a Markdown file: ";
-    else if (leaves_dir(target, n)) why = "Outside the document's directory: ";
-    if (why) set_notice(m, why, target);
-    return why != NULL;
+/* Why the link @p target (its path @p n bytes long) does not open, or NULL. */
+static const char *refusal(const char *target, size_t n) {
+    if (strstr(target, "://") || !strncmp(target, "mailto:", 7)) return "Not a local file";
+    if (!ends_md(target, n)) return "Not a Markdown file";
+    if (leaves_dir(target, n)) return "Outside the document's directory";
+    return NULL;
 }
 
-static void open_link(mdd *m, const char *target) {
+int tui__mddoc_link_action(const char *target, const char *doc_path, tui__link_action *out) {
     const char *hash = strchr(target, '#');
     size_t n = hash ? (size_t)(hash - target) : strlen(target);
-    if (refused(m, target, n)) return;
-    char *path = resolve(m, target, n);
+    *out = (tui__link_action){ TUI__LINK_REFUSED, NULL, NULL, hash && hash[1] ? hash + 1 : NULL };
+    if (target[0] == '#') {
+        out->kind = TUI__LINK_SECTION;
+        out->anchor = target + 1;
+        return 0;
+    }
+    out->reason = refusal(target, n);
+    if (out->reason) return 0;
+    out->path = resolve(doc_path, target, n);
+    if (!out->path) return -1;
+    out->kind = TUI__LINK_FILE;
+    return 0;
+}
+
+/* ---- following a link -------------------------------------------------- */
+
+/* The text of the file @p path (taken over), shown on the stack with the
+ * section @p anchor (NULL: none) to go to; a notice, with the cause, when
+ * it cannot be read. */
+static void open_file(mdd *m, char *path, const char *anchor) {
     tui_buf src;
     tui_buf_init(&src);
     char *text = NULL;
-    if (path && tui__read_file(path, MDDOC_MAX_FILE, &src) == 0) text = dup_s(src.data);
-    else set_notice(m, "Cannot open ", path ? path : target);
+    if (tui__read_file(path, MDDOC_MAX_FILE, &src) == 0) {
+        text = dup_s(src.data);
+        if (!text) set_notice(m, "Out of memory", NULL);
+    } else {
+        snprintf(m->notice, sizeof m->notice, "Cannot open %s: %s", path, strerror(errno));
+    }
     tui_buf_free(&src);
     /* The target goes with the links of this document: keep the anchor. */
-    char *anchor = hash && hash[1] ? dup_s(hash + 1) : NULL;
-    if (!text || (hash && hash[1] && !anchor)) {
+    char *anch = anchor ? dup_s(anchor) : NULL;
+    if (!text || (anchor && !anch)) {
         free(path);
         free(text);
-        free(anchor);
+        free(anch);
         return;
     }
     m->stack[m->depth - 1].top = tui_mdview_top(&m->mv);
     if (push(m, path, text) != 0) {
         free(path);
         free(text);
-        free(anchor);
+        free(anch);
         set_notice(m, "Out of memory", NULL);
         return;
     }
     free(m->pending_anchor);
-    m->pending_anchor = anchor;
+    m->pending_anchor = anch;
     if (show_top(m) != 0) set_notice(m, "Out of memory", NULL);   /* the stack owns them now */
+}
+
+static void go_to_section(mdd *m, const char *name) {
+    int line = find_section(m, name);
+    if (line < 0) snprintf(m->notice, sizeof m->notice, "No section #%s", name);
+    else tui_mdview_scroll_to(&m->mv, line);
 }
 
 static void follow(mdd *m) {
@@ -450,13 +477,16 @@ static void follow(mdd *m) {
         return;
     }
     const char *t = m->links[m->sel].target;
-    if (t[0] != '#') {
-        open_link(m, t);
+    tui__link_action a;
+    if (tui__mddoc_link_action(t, m->stack[m->depth - 1].path, &a) != 0) {
+        set_notice(m, "Out of memory", NULL);
         return;
     }
-    int line = find_section(m, t + 1);
-    if (line < 0) set_notice(m, "No section ", t);
-    else tui_mdview_scroll_to(&m->mv, line);
+    switch (a.kind) {
+    case TUI__LINK_SECTION: go_to_section(m, a.anchor); break;
+    case TUI__LINK_FILE:    open_file(m, a.path, a.anchor); break;
+    case TUI__LINK_REFUSED: snprintf(m->notice, sizeof m->notice, "%s: %s", a.reason, t); break;
+    }
 }
 
 /* Back to the document before; from the first, the box closes. */

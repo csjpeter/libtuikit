@@ -193,6 +193,27 @@ TUI_API int tui_screen_rows(const tui_screen *s);
 /** @brief Columns of the screen (0 for NULL). */
 TUI_API int tui_screen_cols(const tui_screen *s);
 
+/**
+ * @brief Sets the colour depth the widgets draw for: 256, 16 or 8; other
+ *        values give the nearest lower one (at least 8).  A new screen
+ *        takes it from $TERM and $COLORTERM: the one place the library
+ *        reads them.  Safe with NULL.
+ */
+TUI_API void tui_screen_set_colors(tui_screen *s, int colors);
+
+/** @brief The colour depth of the screen: 256, 16 or 8 (8 for NULL). */
+TUI_API int tui_screen_colors(const tui_screen *s);
+
+/**
+ * @brief Sets NO_COLOR (no-color.org): text that brings its own colours
+ *        (the styled text dialog) keeps only its attributes.  A new screen
+ *        takes it from $NO_COLOR, set and not empty.  Safe with NULL.
+ */
+TUI_API void tui_screen_set_no_color(tui_screen *s, int no_color);
+
+/** @brief 1 when the screen is set to NO_COLOR, else 0 (0 for NULL). */
+TUI_API int tui_screen_no_color(const tui_screen *s);
+
 /** @brief Fills every cell with a blank in @p style. */
 TUI_API void tui_screen_clear(tui_screen *s, tui_style style);
 

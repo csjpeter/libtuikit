@@ -246,9 +246,76 @@ static void cap_scheme(void) {
     CHECK_INT(tui_color_reduce(TUI_COLOR_RGB(0, 0, 0x5f), 8), TUI_BLUE, "reduce to 8");
 }
 
+/* A variable of the environment set to @p value, or unset for NULL. */
+static void put_env(const char *name, const char *value) {
+    int rc = value ? setenv(name, value, 1) : unsetenv(name);
+    CHECK_INT(rc, 0, name);
+}
+
+/* The colour depth and NO_COLOR: a new screen takes them from the
+ * environment, the program sets them, and the widgets draw by them. */
+static void cap_screen_colors(void) {
+    static const struct { const char *term, *colorterm; int want; } env[] = {
+        { "xterm-256color", NULL, 256 }, { "xterm", "truecolor", 256 },
+        { "xterm", NULL, 16 },           { "linux", NULL, 8 },
+        { NULL, NULL, 8 },
+    };
+    for (size_t i = 0; i < sizeof env / sizeof env[0]; i++) {
+        put_env("TERM", env[i].term);
+        put_env("COLORTERM", env[i].colorterm);
+        tui_screen *s = tui_screen_new(2, 10);
+        CHECK_INT(tui_screen_colors(s), env[i].want, env[i].term ? env[i].term : "no TERM");
+        tui_screen_free(s);
+    }
+    put_env("NO_COLOR", "1");
+    tui_screen *s = tui_screen_new(2, 10);
+    CHECK_INT(tui_screen_no_color(s), 1, "NO_COLOR set: a new screen has it");
+    tui_screen_free(s);
+    put_env("NO_COLOR", "");
+    s = tui_screen_new(2, 10);
+    CHECK_INT(tui_screen_no_color(s), 0, "an empty NO_COLOR is no NO_COLOR");
+    tui_screen_free(s);
+    put_env("NO_COLOR", NULL);
+    s = tui_screen_new(2, 10);
+    CHECK_INT(tui_screen_no_color(s), 0, "no NO_COLOR");
+    tui_screen_set_no_color(s, 5);
+    CHECK_INT(tui_screen_no_color(s), 1, "set");
+    tui_screen_set_colors(s, 100);
+    CHECK_INT(tui_screen_colors(s), 16, "100 colours: 16");
+    tui_screen_set_colors(s, 4096);
+    CHECK_INT(tui_screen_colors(s), 256, "more than 256: 256");
+    tui_screen_set_colors(s, 256);
+    tui_screen_set_colors(NULL, 256);
+    tui_screen_set_no_color(NULL, 1);
+    CHECK_INT(tui_screen_colors(NULL), 8, "NULL: 8");
+    CHECK_INT(tui_screen_no_color(NULL), 0, "NULL: no NO_COLOR");
+
+    /* A menu draws its selection for the screen's depth: dark blue at 256. */
+    tui_dialog d;
+    static const char *const items[] = { "One", "Two" };
+    CHECK_INT(tui_dialog_menu(&d, "Menu", items, 2, 0), 0, "menu");
+    tui_buf b;
+    tui_buf_init(&b);
+    tui_screen_resize(s, 8, 30);
+    tui_dialog_render(&d, tui_canvas_of(s));
+    tui_screen_render(s, &b);
+    CHECK_HAS(b.data, "48;5;17", "256 colours: the selection's background 17");
+    tui_screen_set_colors(s, 8);
+    tui_screen_invalidate(s);
+    tui_canvas_clear(tui_canvas_of(s), TUI_STYLE_DEFAULT);
+    tui_dialog_render(&d, tui_canvas_of(s));
+    tui_buf_reset(&b);
+    tui_screen_render(s, &b);
+    CHECK(strstr(b.data, "48;5;17") == NULL, "8 colours: no background");
+    tui_buf_free(&b);
+    tui_dialog_free(&d);
+    tui_screen_free(s);
+}
+
 int main(void) {
     cap_scheme();
     cap_screen();
+    cap_screen_colors();
     cap_rect();
     cap_style();
     cap_canvas();
