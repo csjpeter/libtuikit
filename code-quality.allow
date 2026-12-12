@@ -1,5 +1,5 @@
 # CHECK	FILE	NAME	VALUE	REASON (code-quality; a line goes when its site is repaired; no line is ever added)
-# checks: lines params depth branches file-lines symbol arrow header unused global analyzer flawfinder
+# checks: lines params depth branches file-lines symbol arrow header unused global analyzer flawfinder joined
 analyzer	src/actions.c	tui_keycode_name:out-of-bounds	1	past the check when the list was made
 analyzer	src/decoder.c	key_name:out-of-bounds	1	past the check when the list was made
 analyzer	src/fieldset.c	token_start:null-dereference	1	past the check when the list was made
