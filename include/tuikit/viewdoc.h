@@ -13,15 +13,17 @@
  * A view registers once: its keys, a statement of what it is for and one
  * line for each column of its table (tui_viewdoc).  The page the key ?
  * opens lists the keys of the view, then the keys of every view, and its
- * first line reminds of d; d opens the description in a document box of its
- * own (tui_mddoc): the statement, then a definition for each column with a
- * hanging indent; Esc closes the description and the page with it.  The
- * optional parts of a column (tui_viewdoc_more: the expansion of a short
- * title, a legend of its marks, a detail, a reference) are given with
- * tui_viewdoc_set_more().  Helpers compare the columns of a table with the
- * registered ones and find a short form without its expansion, for the tests
- * of the programs.  See tui_viewdoc_open(3);
+ * first line reminds of d; d opens the description in a dialog of its own
+ * (the statement, then a line for each column); Esc closes the description
+ * and the page with it.  A helper compares the columns of a table with the
+ * registered ones, for the tests of the programs.  See tui_viewdoc_open(3);
  * policies/tui-interface-model.md, "The help page and the view description".
+ *
+ * Since TUI-169 that dialog is a document box (tui_mddoc) and each column a
+ * definition with a hanging indent.  The optional parts of a column
+ * (tui_viewdoc_more: the expansion of a short title, a legend of its marks,
+ * a detail, a reference) are given with tui_viewdoc_set_more(); further
+ * helpers find a short form without its expansion.
  */
 
 #include "tuikit/api.h"
@@ -84,12 +86,14 @@ typedef struct tui_viewdoc_page {
     tui_dialog_state    state;       /**< OPEN while the page or the description is up */
     const tui_viewdoc  *view;
     tui_dialog          help;        /* the page */
-    tui_dialog          desc;        /* unused since TUI-169: the description is a
+    tui_dialog          desc;        /* the description, when @c in_desc */
+                                     /* unused since TUI-169: the description is a
                                         document box (kept for the size) */
     int                 in_desc;
     const char        **pairs;       /* the rows of the page (own array, strings not copied) */
-    void               *reserved[2];  /* the optional parts of the columns, the open
-                                         description (TUI-169) */
+    void               *reserved[2];
+                                     /* reserved: the optional parts of the columns,
+                                        the open description (TUI-169) */
 } tui_viewdoc_page;
 
 /**
