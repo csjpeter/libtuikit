@@ -159,6 +159,13 @@ the selected row in the table's selection (a dark blue ground and a
 or
 .BR error .
 A narrow dialog drops the size and the date.
+An entry whose facts cannot be read (a directory with read but no search
+right) shows
+.RB \(lq ? \(rq
+for its size and date, and is a directory when the listing says so; a
+date that cannot be told is
+.RB \(lq ? \(rq
+too, never one of 1970.
 .SH RETURN VALUES
 .BR tui_filechooser_open ()
 returns 0, or \-1 with
@@ -167,11 +174,18 @@ set:
 .B EINVAL
 (a NULL dialog, a mode out of range),
 .B ENOMEM
+(no memory for the title or the filter),
+.B ENAMETOOLONG
+(a start directory longer than the chooser's path limit),
 or what
 .BR socketpair (2)
 reports.
 A directory that cannot be read is not an error of the call: the status row
-says \(lqcannot read:\(rq and why.
+says \(lqcannot read:\(rq and why, also when the read fails part way
+(never a short list) and when there is no memory for the rows.
+In
+.BR TUI_FC_SAVE ,
+a replace question that cannot be made is refused in the status row.
 .SH SEE ALSO
 .BR libtuikit (7),
 .BR tui_dialog_message (3),

@@ -401,6 +401,7 @@ symbol tui_tty_cols
 symbol tui_tty_is
 symbol tui_tty_raw_enter
 symbol tui_tty_raw_exit
+symbol tui_tty_raw_restore
 symbol tui_tty_read_key
 symbol tui_tty_read_password
 symbol tui_tty_read_password_masked

@@ -11,6 +11,7 @@
 
 #include "faults.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
@@ -151,6 +152,13 @@ ssize_t __wrap___read_chk(int fd, void *buf, size_t n, size_t buflen) {
 int __wrap_socketpair(int d, int t, int p, int sv[2]) {
     return hit(F_SOCKETPAIR) ? -1 : __real_socketpair(d, t, p, sv);
 }
+
+/* readdir(3) fails as it ends a listing, NULL, but with errno set.  Both
+ * names: the large-file build of a caller asks for readdir64. */
+struct dirent *__real_readdir(DIR *d);
+struct dirent *__wrap_readdir(DIR *d) { return hit(F_READDIR) ? NULL : __real_readdir(d); }
+void *__real_readdir64(DIR *d);
+void *__wrap_readdir64(DIR *d) { return hit(F_READDIR) ? NULL : __real_readdir64(d); }
 
 /* Threads the library started that have not returned yet: a test waits for
  * a detached thread by this count, not by a sleep. */

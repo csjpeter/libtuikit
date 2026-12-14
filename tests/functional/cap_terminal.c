@@ -109,7 +109,11 @@ static void cap_tty_size_and_mode(void) {
     raw = tui_tty_raw_enter(slave, TUI_TERM_KEEP_ISIG);
     tcgetattr(slave, &during);
     CHECK((during.c_lflag & ISIG) != 0, "KEEP_ISIG keeps the signal keys");
-    tui_tty_raw_exit(&raw);
+    CHECK_INT(tui_tty_raw_restore(&raw), 0, "raw_restore reports the mode put back");
+    CHECK(raw == NULL, "raw_restore clears the pointer");
+    tcgetattr(slave, &after);
+    CHECK(after.c_lflag == before.c_lflag, "raw_restore: mode restored");
+    CHECK_INT(tui_tty_raw_restore(&raw), 0, "raw_restore of NULL");
     int pp2[2];
     CHECK_INT(pipe(pp2), 0, "pipe");
     CHECK(tui_tty_raw_enter(pp2[0], 0) == NULL, "raw_enter on a non-terminal fails");

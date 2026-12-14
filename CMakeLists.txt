@@ -4,7 +4,7 @@
 # The build, test, install and package definition of libtuikit.
 
 cmake_minimum_required(VERSION 3.20)
-project(libtuikit VERSION 0.3.3 LANGUAGES C)
+project(libtuikit VERSION 0.3.4 LANGUAGES C)
 
 # ---------------------------------------------------------------------------
 # Version
@@ -279,6 +279,7 @@ set(TUIKIT_MAN3_ALIASES
     tui_term_resume:tui_term_open tui_term_fd:tui_term_wait
     tui_tty_cols:tui_tty_is tui_tty_rows:tui_tty_is
     tui_tty_raw_enter:tui_tty_is tui_tty_raw_exit:tui_tty_is
+    tui_tty_raw_restore:tui_tty_is
     tui_tty_read_key:tui_tty_is tui_tty_read_password:tui_tty_is
     tui_tty_read_password_masked:tui_tty_is
     tui_decoder_free:tui_decoder_init tui_decoder_feed:tui_decoder_init
@@ -539,6 +540,13 @@ function(tuikit_write_changelog _pkg)
 "${_pkg} (${TUIKIT_VERSION}) stable; urgency=medium
 
   * Build from git commit ${TUIKIT_GIT_COMMIT}.
+  * 0.3.4: failures are no longer read as valid data (TUI-168):
+    tui_tty_raw_restore reports a mode that was not put back, and
+    tui_readline and the password reads return an error then; a read error
+    of tui_readline on a non-terminal is TUI_READLINE_EOF, not half a line;
+    the file chooser shows a directory that cannot be read through, an
+    entry whose facts cannot be read, and a start path that is too long
+    (ENAMETOOLONG).  Added to the interface of 0.3.3, nothing removed.
   * 0.3.3: the colour depth and NO_COLOR are properties of the screen
     (tui_screen_set_colors, tui_screen_colors, tui_screen_set_no_color,
     tui_screen_no_color), taken from the environment when it is made; the

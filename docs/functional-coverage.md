@@ -162,6 +162,7 @@ name the ticket that closes the gap; there is none now.
 | `tui_tty_is` | `tests/functional/cap_terminal.c` | `cap_tty_size_and_mode` |
 | `tui_tty_raw_enter` | `tests/functional/cap_terminal.c` | `cap_tty_size_and_mode` |
 | `tui_tty_raw_exit` | `tests/functional/cap_terminal.c` | `cap_tty_size_and_mode` |
+| `tui_tty_raw_restore` | `tests/functional/cap_terminal.c` | `cap_tty_size_and_mode` |
 | `tui_tty_read_key` | `tests/functional/cap_terminal.c` | `cap_tty_input` |
 | `tui_tty_read_password` | `tests/functional/cap_terminal.c` | `cap_tty_password` |
 | `tui_tty_read_password_masked` | `tests/functional/cap_terminal.c` | `cap_tty_password` |

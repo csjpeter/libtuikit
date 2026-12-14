@@ -246,10 +246,6 @@ static int set_flags(int fd) {
     return 0;
 }
 
-static void restore_mode(int fd, const struct termios *t) {
-    while (tcsetattr(fd, TCSANOW, t) != 0 && errno == EINTR) {}
-}
-
 /* ── Public API ─────────────────────────────────────────────────────── */
 
 void tui_term_opts_init(tui_term_opts *o) {
@@ -275,7 +271,7 @@ static tui_term *discard(tui_term *t) {
 /* Gives the mode back after a failed switch; errno is kept. */
 static tui_term *switch_failed(tui_term *t, const sigset_t *old) {
     int e = errno;
-    restore_mode(t->in_fd, &t->saved);
+    (void)tui__restore_mode(t->in_fd, &t->saved);   /* the switch's error is the one reported */
     sigprocmask(SIG_SETMASK, old, NULL);
     errno = e;
     return discard(t);
@@ -353,9 +349,7 @@ tui_term *tui_term_open(const tui_term_opts *o) {
 static int leave(tui_term *t) {
     int rc = 0;
     if (tui__write_all(t->out_fd, t->leave, t->leave_len) != 0) rc = -1;
-    while (tcsetattr(t->in_fd, TCSANOW, &t->saved) != 0) {
-        if (errno != EINTR) { rc = -1; break; }
-    }
+    if (tui__restore_mode(t->in_fd, &t->saved) != 0) rc = -1;
     return rc;
 }
 
@@ -462,7 +456,7 @@ int tui_term_resume(tui_term *t) {
         }
     } else {
         int e = errno;
-        restore_mode(t->in_fd, &t->saved);
+        (void)tui__restore_mode(t->in_fd, &t->saved);   /* the resume's error is the one reported */
         errno = e;
     }
     if (t->signals) {

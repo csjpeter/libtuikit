@@ -31,6 +31,11 @@ void tui__make_raw(struct termios *t, unsigned flags);
  * the terminal silently ignored part of the change). */
 int tui__apply_mode(int fd, const struct termios *want);
 
+/* Puts the saved mode @p saved back on @p fd (tcsetattr(3), retried on
+ * EINTR): 0, or -1 with errno.  The one restore of a mode outside the
+ * signal handlers (tui_tty, tui_term, the password reads). */
+int tui__restore_mode(int fd, const struct termios *saved);
+
 /* write(2) of all @p n bytes, retrying on EINTR and polling on EAGAIN. */
 int tui__write_all(int fd, const void *p, size_t n);
 
