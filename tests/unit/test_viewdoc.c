@@ -135,8 +135,9 @@ static void test_page(void) {
     fx_draw(&f, &p);
     ASSERT(pty_screen_contains(f.s, "Queue view"), "the title of the dialog");
     ASSERT(pty_screen_contains(f.s, "The plan of the autopilot."), "the statement");
-    ASSERT(pty_screen_contains(f.s, "#      place in the order"), "a line for the first column");
-    ASSERT(pty_screen_contains(f.s, "TITLE  the title"), "a line for the last column");
+    ASSERT(pty_screen_contains(f.s, "\xE2\x94\x82#  "), "the first column's term alone on its line (narrow)");
+    ASSERT(pty_screen_contains(f.s, "\xE2\x94\x82    place in the order"), "its definition indented by 4");
+    ASSERT(pty_screen_contains(f.s, "\xE2\x94\x82    the title"), "the last column's definition");
     ASSERT(!pty_screen_contains(f.s, "Press d"), "a dialog of its own");
     ASSERT_EQ_INT(press(&p, 'd'), TUI_DIALOG_OPEN, "d in the description does nothing");
     tui_event esc = special(TUI_KEY_ESC);
@@ -227,6 +228,232 @@ static void test_check(void) {
     ASSERT_EQ_INT(tui_viewdoc_check(&VIEW, TCOLS, -1, msg, sizeof msg), -1, "negative count");
 }
 
+/* ── the description as Markdown, the optional parts (TUI-169) ───────── */
+
+static const tui_table_col RCOLS[] = {
+    { "CTR", 4, 0, TUI_ALIGN_LEFT, 0, 0, 0 },
+    { "State", 8, 0, TUI_ALIGN_LEFT, 0, 0, 0 },
+    { "", 8, 0, TUI_ALIGN_LEFT, 0, 0, 0 },
+};
+static const tui_viewdoc_col RDOC[] = {
+    { "CTR", "Whether the code and test review ran. It runs when the machine is idle." },
+    { "State", "Where the ticket stands, as the tracker says it: open, in work or closed." },
+    { "", "A job the user added, with its own text." },
+};
+static const tui_viewdoc_mark RMARKS[] = {
+    { "\xE2\x9C\x93", "reviewed", TUI_ROLE_OK },
+    { "N", "never reviewed", TUI_ROLE_ERROR },
+    { "wait", "waits for a place", TUI_ROLE_WARNING },
+};
+static const tui_viewdoc_more RMORE[] = {
+    { "Code and Test Review", RMARKS, 3, "A review finds what the gate does not.",
+      "policies/code-test-review.md", NULL },
+    { NULL, NULL, 0, NULL, NULL, NULL },
+    { NULL, NULL, 0, NULL, NULL, "System job" },
+};
+static const tui_viewdoc RVIEW = { "Review", "The review state of each project.", RDOC, 3, KEYS, 2 };
+
+static void test_markdown(void) {
+    char out[2000];
+    int n = tui_viewdoc_markdown(&RVIEW, RMORE, out, sizeof out);
+    ASSERT_EQ_STR(out,
+        "The review state of each project.\n"
+        "\n"
+        "CTR\n"
+        ": **C**ode and **T**est **R**eview\n"
+        ": Whether the code and test review ran.\n"
+        ": `\xE2\x9C\x93` reviewed\n"
+        ": `N` never reviewed\n"
+        ": `wait` waits for a place\n"
+        ": It runs when the machine is idle. A review finds what the gate does not.\n"
+        ": `policies/code-test-review.md`\n"
+        "\n"
+        "\n"
+        "State\n"
+        ": Where the ticket stands, as the tracker says it: open, in work or closed.\n"
+        "\n"
+        "\n"
+        "System job\n"
+        ": A job the user added, with its own text.\n",
+        "term, expansion, summary, legend, the rest and the detail, the reference");
+    ASSERT_EQ_INT(n, (int)strlen(out), "the length");
+    ASSERT_EQ_INT(tui_viewdoc_markdown(&RVIEW, RMORE, NULL, 0), n, "the length alone");
+    char small[8];
+    ASSERT_EQ_INT(tui_viewdoc_markdown(&RVIEW, RMORE, small, sizeof small), n, "cut: the full length");
+    ASSERT_EQ_STR(small, "The rev", "cut and terminated");
+
+    /* The text alone: the same hanging form, nothing for a program to change. */
+    ASSERT(tui_viewdoc_markdown(&VIEW, NULL, out, sizeof out) > 0, "no optional parts");
+    ASSERT_EQ_STR(out,
+        "The plan of the autopilot.\n\n\\#\n: place in the order\n\n\nKEY\n: the ticket\n\n\nTITLE\n: the title\n",
+        "a term and its text for each column; a '#' title escaped");
+
+    /* What a program writes is shown as it is: the Markdown characters escaped. */
+    static const tui_viewdoc_col odd[] = {
+        { "1. *x*", "a `b` [c](d) _e_ \\ f\nnext" },
+        { "- Prio.", NULL },
+    };
+    static const tui_viewdoc_mark tick[] = { { "a`b", NULL, 0 } };
+    static const tui_viewdoc_more om[] = {
+        { "Prio", tick, 1, NULL, NULL, NULL },
+        { "Priority", NULL, 0, "", "", NULL },
+    };
+    tui_viewdoc ov = { "Odd", "# not a heading\n  > nor a quote\n12. nor a list", odd, 2, NULL, 0 };
+    ASSERT(tui_viewdoc_markdown(&ov, om, out, sizeof out) > 0, "odd texts");
+    ASSERT_EQ_STR(out,
+        "\\# not a heading\n\\> nor a quote\n12\\. nor a list\n\n"
+        "1\\. \\*x\\*\n: Prio\n: a \\`b\\` \\[c\\](d) \\_e\\_ \\\\ f next\n: `a'b` \n\n\n"
+        "\\- Prio.\n: **Prio**rity\n",
+        "escaped; a letter not found marks nothing; the backtick of a mark a quote");
+    tui_viewdoc_col sweep[] = { { "SWEEP", "" } };
+    tui_viewdoc_more sm[] = { { "The sweep of the finished tickets", NULL, 0, NULL, NULL, NULL } };
+    tui_viewdoc sv = { NULL, NULL, sweep, 1, NULL, 0 };
+    ASSERT(tui_viewdoc_markdown(&sv, sm, out, sizeof out) > 0, "a short name");
+    ASSERT_EQ_STR(out, "\n\nSWEEP\n: The **sweep** of the finished tickets\n",
+                  "a short name that is no abbreviation says what it means");
+    ASSERT_EQ_INT(tui_viewdoc_markdown(NULL, NULL, out, sizeof out), -1, "no view");
+    ASSERT_EQ_INT(errno, EINVAL, "EINVAL");
+    ASSERT_EQ_INT(tui_viewdoc_markdown(&VIEW, NULL, NULL, 4), -1, "no buffer");
+}
+
+/* The description of RVIEW drawn at rows x cols. */
+static void draw_desc(Fx *f, tui_viewdoc_page *p, int rows, int cols) {
+    ASSERT(fx_open(f, rows, cols) == 0, "fixtures");
+    ASSERT_EQ_INT(tui_viewdoc_open(p, &RVIEW, COMMON, 2), 0, "open");
+    tui_viewdoc_set_more(p, RMORE);
+    ASSERT_EQ_INT(press(p, 'd'), TUI_DIALOG_OPEN, "d");
+    fx_draw(f, p);
+}
+
+/* The mark at (row, col) in its colour, the reference dim. */
+static void legend_colours(Fx *f, int row, int col) {
+    ASSERT_CELL_TEXT(f->s, row, col, "\xE2\x9C\x93");
+    ASSERT_EQ_INT(pty_cell_fg(f->s, row, col), PTY_FG_GREEN, "the tick in the colour of ok");
+    ASSERT_CELL_TEXT(f->s, row + 1, col, "N");
+    ASSERT_EQ_INT(pty_cell_fg(f->s, row + 1, col), PTY_FG_RED, "N in the colour of an error");
+    ASSERT(pty_cell_fg(f->s, row + 2, col) != PTY_FG_YELLOW, "wait not in the colour of code");
+    ASSERT_EQ_INT(pty_cell_fg(f->s, row, col + 6), PTY_FG_DEFAULT, "the meaning in the text's colour");
+}
+
+static void test_description_wide(void) {
+    Fx f;
+    tui_viewdoc_page p;
+    draw_desc(&f, &p, 30, 120);
+    const char *V = "\xE2\x94\x82";
+    char want[200];
+    snprintf(want, sizeof want, "%sCTR           Code and Test Review", V);
+    ASSERT(pty_row_contains(f.s, 4, want), "the term, its expansion beside it");
+    snprintf(want, sizeof want, "%s              Whether the code and test review ran.", V);
+    ASSERT(pty_row_contains(f.s, 5, want), "the summary at the definition column");
+    snprintf(want, sizeof want, "%s              \xE2\x9C\x93     reviewed", V);
+    ASSERT(pty_row_contains(f.s, 6, want), "the legend, aligned");
+    snprintf(want, sizeof want, "%s              wait  waits for a place", V);
+    ASSERT(pty_row_contains(f.s, 8, want), "the widest mark");
+    snprintf(want, sizeof want, "%s              It runs when the machine is idle. A review finds what the gate does not.", V);
+    ASSERT(pty_row_contains(f.s, 9, want), "the rest of the text and the detail");
+    snprintf(want, sizeof want, "%s              policies/code-test-review.md", V);
+    ASSERT(pty_row_contains(f.s, 10, want), "the reference last");
+    snprintf(want, sizeof want, "%sState         Where the ticket stands", V);
+    ASSERT(pty_row_contains(f.s, 12, want), "a blank line, then the next entry");
+    snprintf(want, sizeof want, "%sSystem job    A job the user added", V);
+    ASSERT(pty_row_contains(f.s, 14, want), "an empty title under its kind's name");
+    ASSERT_CELL_ATTR(f.s, 4, 2, PTY_ATTR_BOLD);                    /* the term */
+    ASSERT_CELL_ATTR(f.s, 4, 16, PTY_ATTR_BOLD);                   /* C of Code */
+    ASSERT_EQ_INT(pty_cell_attr(f.s, 4, 17) & PTY_ATTR_BOLD, 0, "the other letters are not marked");
+    ASSERT_CELL_ATTR(f.s, 4, 25, PTY_ATTR_BOLD);                   /* T of Test */
+    ASSERT_CELL_ATTR(f.s, 4, 30, PTY_ATTR_BOLD);                   /* R of Review */
+    legend_colours(&f, 6, 16);
+    ASSERT_CELL_ATTR(f.s, 10, 16, PTY_ATTR_DIM);                   /* the reference */
+    ASSERT_EQ_INT(pty_cell_fg(f.s, 10, 16), PTY_FG_DEFAULT, "dim in the text's colour");
+    ASSERT_CELL_ATTR(f.s, 10, 43, PTY_ATTR_DIM);
+    ASSERT(pty_screen_contains(f.s, "/ search"), "the keys of the document box");
+    fx_close(&f);
+    tui_viewdoc_free(&p);
+}
+
+static void test_description_narrow(void) {
+    Fx f;
+    tui_viewdoc_page p;
+    draw_desc(&f, &p, 30, 60);
+    const char *V = "\xE2\x94\x82";
+    char want[200];
+    snprintf(want, sizeof want, "%sCTR    ", V);
+    ASSERT(pty_row_contains(f.s, 4, want), "the term alone on its line");
+    snprintf(want, sizeof want, "%s    Code and Test Review", V);
+    ASSERT(pty_row_contains(f.s, 5, want), "the expansion indented by 4");
+    snprintf(want, sizeof want, "%s    \xE2\x9C\x93     reviewed", V);
+    ASSERT(pty_row_contains(f.s, 7, want), "the legend, aligned");
+    snprintf(want, sizeof want, "%s    It runs when the machine is idle. A review finds", V);
+    ASSERT(pty_row_contains(f.s, 10, want), "the detail");
+    snprintf(want, sizeof want, "%s    what the gate does not.", V);
+    ASSERT(pty_row_contains(f.s, 11, want), "its wrapped line indented too");
+    snprintf(want, sizeof want, "%s    policies/code-test-review.md", V);
+    ASSERT(pty_row_contains(f.s, 12, want), "the reference");
+    snprintf(want, sizeof want, "%s    open, in work or closed.", V);
+    ASSERT(pty_row_contains(f.s, 16, want), "no wrapped line under its term");
+    ASSERT_CELL_ATTR(f.s, 4, 2, PTY_ATTR_BOLD);
+    legend_colours(&f, 7, 6);
+    ASSERT_CELL_ATTR(f.s, 12, 6, PTY_ATTR_DIM);
+    fx_close(&f);
+    tui_viewdoc_free(&p);
+}
+
+static void test_check_abbrev(void) {
+    char msg[200];
+    ASSERT_EQ_INT(tui_viewdoc_check(&RVIEW, RCOLS, 3, msg, sizeof msg), 0, "the columns agree");
+    ASSERT_EQ_INT(tui_viewdoc_check(&RVIEW, RCOLS, 2, msg, sizeof msg), 0,
+                  "a column described without a title (under its kind) stands for none");
+    ASSERT_EQ_INT(tui_viewdoc_check(&RVIEW, RCOLS, 1, msg, sizeof msg), -1, "a column gone");
+    ASSERT_EQ_STR(msg, "description of column \"State\" has no column", "which one");
+    ASSERT_EQ_INT(tui_viewdoc_check_abbrev(&RVIEW, RMORE, msg, sizeof msg), 0, "every short form expanded");
+    ASSERT_EQ_STR(msg, "", "and says nothing");
+    ASSERT_EQ_INT(tui_viewdoc_check_abbrev(&RVIEW, NULL, msg, sizeof msg), -1, "no expansion");
+    ASSERT_EQ_STR(msg, "column \"CTR\" is a short form without its expansion", "which one");
+    static const tui_viewdoc_col sc[] = { { "#", "x" }, { "Prio.", "y" }, { "Mixed Case", "z" } };
+    tui_viewdoc v = { "x", "s", sc, 3, NULL, 0 };
+    tui_viewdoc_more one[3] = { { NULL, NULL, 0, NULL, NULL, NULL } };
+    ASSERT_EQ_INT(tui_viewdoc_check_abbrev(&v, one, msg, sizeof msg), -1, "a symbol title");
+    ASSERT_EQ_STR(msg, "column \"#\" is a short form without its expansion", "has no letter");
+    one[0].expands = "Number";
+    ASSERT_EQ_INT(tui_viewdoc_check_abbrev(&v, one, msg, sizeof msg), -1, "a shortened word");
+    ASSERT_EQ_STR(msg, "column \"Prio.\" is a short form without its expansion", "ends in a dot");
+    one[1].expands = "Priority";
+    ASSERT_EQ_INT(tui_viewdoc_check_abbrev(&v, one, msg, sizeof msg), 0, "all expanded");
+    tui_viewdoc_mark mute[] = { { "x", "", 0 } };
+    one[2].marks = mute;
+    one[2].nmarks = 1;
+    ASSERT_EQ_INT(tui_viewdoc_check_abbrev(&v, one, msg, sizeof msg), -1, "a mark without meaning");
+    ASSERT_EQ_STR(msg, "mark \"x\" of column \"Mixed Case\" has no meaning", "which one");
+    ASSERT_EQ_INT(tui_viewdoc_check_abbrev(&v, one, NULL, 0), -1, "no message wanted");
+    one[2].marks = NULL;
+    one[1].expands = NULL;
+    ASSERT_EQ_INT(tui_viewdoc_check_abbrev(&v, one, NULL, 0), -1, "no message wanted, a title");
+    ASSERT_EQ_INT(tui_viewdoc_check_abbrev(NULL, RMORE, msg, sizeof msg), -1, "no view");
+    ASSERT_EQ_INT(errno, EINVAL, "EINVAL");
+}
+
+static void test_check_cell(void) {
+    char msg[200];
+    const tui_viewdoc_more *ctr = &RMORE[0];
+    ASSERT_EQ_INT(tui_viewdoc_check_cell(ctr, "N", msg, sizeof msg), 0, "a mark");
+    ASSERT_EQ_STR(msg, "", "says nothing");
+    ASSERT_EQ_INT(tui_viewdoc_check_cell(ctr, "wait", msg, sizeof msg), 0, "a word mark");
+    ASSERT_EQ_INT(tui_viewdoc_check_cell(ctr, "\xE2\x9C\x93 N", msg, sizeof msg), 0, "two marks");
+    ASSERT_EQ_INT(tui_viewdoc_check_cell(&RMORE[1], "TUI-169  in work", msg, sizeof msg), 0,
+                  "a key and words are no short forms");
+    ASSERT_EQ_INT(tui_viewdoc_check_cell(&RMORE[1], "N", msg, sizeof msg), -1, "a mark of another column");
+    ASSERT_EQ_STR(msg, "\"N\" is not in the legend of its column", "which one");
+    ASSERT_EQ_INT(tui_viewdoc_check_cell(NULL, "x \xE2\x9C\x93", msg, sizeof msg), -1, "a symbol, no legend");
+    ASSERT_EQ_STR(msg, "\"\xE2\x9C\x93\" is not in the legend of its column", "the symbol");
+    ASSERT_EQ_INT(tui_viewdoc_check_cell(NULL, "", msg, sizeof msg), 0, "an empty cell");
+    ASSERT_EQ_INT(tui_viewdoc_check_cell(NULL, "ABCDE", NULL, 0), 0, "a long capital word");
+    ASSERT_EQ_INT(tui_viewdoc_check_cell(ctr, "SEC", NULL, 0), -1, "no message wanted");
+    ASSERT_EQ_INT(tui_viewdoc_check_cell(ctr, "wai", NULL, 0), 0, "a small word");
+    ASSERT_EQ_INT(tui_viewdoc_check_cell(ctr, NULL, msg, sizeof msg), -1, "no cell");
+    ASSERT_EQ_INT(errno, EINVAL, "EINVAL");
+    tui_viewdoc_set_more(NULL, RMORE);                    /* safe */
+}
+
 static void test_memory(void) {
     tui_viewdoc_page p;
     for (int skip = 0; skip < 12; skip++) {
@@ -250,6 +477,29 @@ static void test_memory(void) {
         ASSERT_EQ_INT(p.state, TUI_DIALOG_OPEN, "still open after a failed d");
     }
     tui_viewdoc_free(&p);
+    /* Every allocation of the description fails once: the page stays. */
+    for (fault_fn fn = F_MALLOC; fn <= F_REALLOC; fn++) {
+        for (int skip = 0; skip < 60; skip++) {
+            ASSERT_EQ_INT(tui_viewdoc_open(&p, &RVIEW, COMMON, 2), 0, "open");
+            tui_viewdoc_set_more(&p, RMORE);
+            fault_arm(fn, skip, 1, ENOMEM);
+            press(&p, 'd');
+            int calls = fault_calls(fn);
+            fault_reset();
+            ASSERT_EQ_INT(p.state, TUI_DIALOG_OPEN, "still open after a failed d");
+            tui_viewdoc_free(&p);
+            if (calls <= skip) break;
+        }
+        for (int skip = 0; skip < 60; skip++) {
+            char out[64];
+            fault_arm(fn, skip, 1, ENOMEM);
+            int r = tui_viewdoc_markdown(&RVIEW, RMORE, out, sizeof out);
+            int calls = fault_calls(fn);
+            fault_reset();
+            if (r < 0) ASSERT_EQ_INT(errno, ENOMEM, "the Markdown: ENOMEM");
+            if (calls <= skip) break;
+        }
+    }
 }
 
 static const TestCase tests[] = {
@@ -258,9 +508,14 @@ static const TestCase tests[] = {
     TEST_CASE(test_search_keeps_d),
     TEST_CASE(test_arguments),
     TEST_CASE(test_check),
+    TEST_CASE(test_markdown),
+    TEST_CASE(test_description_wide),
+    TEST_CASE(test_description_narrow),
+    TEST_CASE(test_check_abbrev),
+    TEST_CASE(test_check_cell),
     TEST_CASE(test_memory),
 };
 
 int main(int argc, char **argv) {
-    return RUN_SUITE("viewdoc", tests, 6, 60);
+    return RUN_SUITE("viewdoc", tests, 11, 60);
 }

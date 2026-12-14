@@ -4,7 +4,7 @@
 # The build, test, install and package definition of libtuikit.
 
 cmake_minimum_required(VERSION 3.20)
-project(libtuikit VERSION 0.3.4 LANGUAGES C)
+project(libtuikit VERSION 0.3.5 LANGUAGES C)
 
 # ---------------------------------------------------------------------------
 # Version
@@ -368,7 +368,9 @@ set(TUIKIT_MAN3_ALIASES
     tui_tabrow_format:tui_tabrow_init tui_tabrow_set_numbers:tui_tabrow_init
     tui_viewdoc_handle:tui_viewdoc_open tui_viewdoc_render:tui_viewdoc_open
     tui_viewdoc_free:tui_viewdoc_open tui_viewdoc_text:tui_viewdoc_open
-    tui_viewdoc_check:tui_viewdoc_open
+    tui_viewdoc_check:tui_viewdoc_open tui_viewdoc_set_more:tui_viewdoc_open
+    tui_viewdoc_markdown:tui_viewdoc_open tui_viewdoc_check_abbrev:tui_viewdoc_open
+    tui_viewdoc_check_cell:tui_viewdoc_open
     tui_mddoc_open_file:tui_mddoc_open tui_mddoc_set_dialog:tui_mddoc_open
     tui_mddoc_handle:tui_mddoc_open tui_mddoc_render:tui_mddoc_open
     tui_mddoc_path:tui_mddoc_open tui_mddoc_view:tui_mddoc_open
@@ -540,6 +542,17 @@ function(tuikit_write_changelog _pkg)
 "${_pkg} (${TUIKIT_VERSION}) stable; urgency=medium
 
   * Build from git commit ${TUIKIT_GIT_COMMIT}.
+  * 0.3.5: the view description is Markdown in the document box, its
+    definitions with a hanging indent (TUI-169): tui_mdview renders
+    definition lists (a term, then ": " lines), wide with the term beside
+    the definition, narrow with the term alone and the definition indented
+    by 4, and aligns legend entries ("`N` new").  tui_viewdoc_more gives a
+    column an expansion of its short title, a legend of coloured marks, a
+    detail and a dim reference (tui_viewdoc_set_more,
+    tui_viewdoc_markdown); tui_viewdoc_check_abbrev and tui_viewdoc_check_cell
+    report a short form without its expansion.  A registered column without
+    a title stands for a table column without one.  Added to the interface
+    of 0.3.4, nothing removed.
   * 0.3.4: failures are no longer read as valid data (TUI-168):
     tui_tty_raw_restore reports a mode that was not put back, and
     tui_readline and the password reads return an error then; a read error

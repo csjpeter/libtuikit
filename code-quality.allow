@@ -38,7 +38,7 @@ branches	src/htmlrender.c	wrap	25	past the check when the list was made
 branches	src/lineedit.c	read_event	23	past the check when the list was made
 branches	src/lineedit.c	tui_lineedit_handle	56	past the check when the list was made
 branches	src/lineedit.c	tui_readline	23	past the check when the list was made
-branches	src/mdview.c	block_pass	48	past the check when the list was made
+branches	src/mdview.c	block_pass	26	past the check when the list was made
 branches	src/mdview.c	finish	17	past the check when the list was made
 branches	src/mdview.c	inline_conv	41	past the check when the list was made
 branches	src/mdview.c	table_out	41	past the check when the list was made
@@ -70,7 +70,7 @@ branches	tests/pty/filechooser_fixture.c	main	25	past the check when the list wa
 branches	tests/pty/form_fixture.c	main	24	past the check when the list was made
 branches	tests/pty/quick_fixture.c	main	17	past the check when the list was made
 branches	tests/pty/setting_fixture.c	main	16	past the check when the list was made
-branches	tests/pty/viewdoc_fixture.c	main	18	past the check when the list was made
+branches	tests/pty/viewdoc_fixture.c	main	17	past the check when the list was made
 depth	src/decoder.c	tui_decoder_next	4	past the check when the list was made
 depth	src/dialog.c	tui_dialog_handle	4	past the check when the list was made
 depth	src/dialog.c	tui_dialog_render	4	past the check when the list was made
@@ -238,7 +238,6 @@ lines	src/htmlrender.c	open_tag	151	past the check when the list was made
 lines	src/htmlrender.c	parse	159	past the check when the list was made
 lines	src/htmlrender.c	table_out	100	past the check when the list was made
 lines	src/htmlrender.c	wrap	99	past the check when the list was made
-lines	src/mdview.c	block_pass	128	past the check when the list was made
 lines	src/mdview.c	table_out	117	past the check when the list was made
 lines	src/menu.c	layout	87	past the check when the list was made
 lines	src/screen.c	tui_screen_render	94	past the check when the list was made

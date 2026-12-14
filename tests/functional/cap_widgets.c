@@ -1029,9 +1029,46 @@ static void cap_viewdoc(void) {
     tui_viewdoc_render(&p, tui_canvas_of(scr));
     txt = cap_screen_text(scr, NULL);
     CHECK_HAS(txt, "Queue view", "the dialog");
-    CHECK_HAS(txt, "KEY|the|ticket", "a line for each column");
+    CHECK_HAS(txt, "\xE2\x94\x82KEY|\xE2\x94\x82|\xE2\x94\x82|the|ticket",
+              "a definition for each column: narrow, the term alone on its line");
     free(txt);
     CHECK_INT(tui_viewdoc_handle(&p, &esc), TUI_DIALOG_OK, "Esc closes it and the page");
+    tui_viewdoc_free(&p);
+    tui_screen_free(scr);
+}
+
+/* The optional parts of a column: expansion, legend, detail, reference (TUI-169). */
+static void cap_viewdoc_more(void) {
+    static const tui_table_col tcols[] = { { "CTR", 4, 0, TUI_ALIGN_LEFT, 0, 0, 0 } };
+    static const tui_viewdoc_col dcols[] = { { "CTR", "Whether the review ran." } };
+    static const tui_viewdoc_mark marks[] = { { "N", "never reviewed", TUI_ROLE_ERROR } };
+    static const tui_viewdoc_more more[] = {
+        { "Code and Test Review", marks, 1, "It runs when the machine is idle.", "policies/x.md", NULL } };
+    static const tui_viewdoc view = { "Review", "The review of each project.", dcols, 1, NULL, 0 };
+    char msg[120];
+    CHECK_INT(tui_viewdoc_check(&view, tcols, 1, msg, sizeof msg), 0, "the columns are described");
+    CHECK_INT(tui_viewdoc_check_abbrev(&view, more, msg, sizeof msg), 0, "the short title expanded");
+    CHECK_INT(tui_viewdoc_check_abbrev(&view, NULL, msg, sizeof msg), -1, "a short title alone");
+    CHECK_HAS(msg, "short form", "said");
+    CHECK_INT(tui_viewdoc_check_cell(&more[0], "N", msg, sizeof msg), 0, "a mark of the legend");
+    CHECK_INT(tui_viewdoc_check_cell(&more[0], "X", msg, sizeof msg), -1, "a mark that is not");
+    char md[400];
+    CHECK(tui_viewdoc_markdown(&view, more, md, sizeof md) > 0, "the description as Markdown");
+    CHECK_HAS(md, "**C**ode and **T**est **R**eview", "the letters marked");
+    CHECK_HAS(md, ": `N` never reviewed", "a legend entry");
+
+    tui_viewdoc_page p;
+    CHECK_INT(tui_viewdoc_open(&p, &view, NULL, 0), 0, "the page opens");
+    tui_viewdoc_set_more(&p, more);
+    tui_screen *scr = tui_screen_new(24, 100);
+    tui_event d = cap_ev("d");
+    CHECK_INT(tui_viewdoc_handle(&p, &d), TUI_DIALOG_OPEN, "d opens the description");
+    tui_viewdoc_render(&p, tui_canvas_of(scr));
+    char *txt = cap_screen_text(scr, NULL);
+    CHECK_HAS(txt, "\xE2\x94\x82" "CTR|Code|and|Test|Review|\xE2\x94\x82", "wide: the expansion beside the term");
+    CHECK_HAS(txt, "\xE2\x94\x82|N|never|reviewed|\xE2\x94\x82", "the legend");
+    CHECK_HAS(txt, "\xE2\x94\x82|policies/x.md|\xE2\x94\x82", "the reference");
+    free(txt);
     tui_viewdoc_free(&p);
     tui_screen_free(scr);
 }
@@ -1043,6 +1080,7 @@ int main(void) {
     cap_tabrow();
     cap_yesno();
     cap_viewdoc();
+    cap_viewdoc_more();
     cap_menu();
     cap_dialog();
     cap_fieldset();

@@ -151,6 +151,22 @@ typedef struct {
 } tui__link_action;
 int tui__mddoc_link_action(const char *target, const char *doc_path, tui__link_action *out);
 
+/* Code spans of a document box drawn in a style of their own (TUI-169): a
+ * code span whose whole text is @p text (a blank matching a run of blanks
+ * and line breaks, where it wrapped) is drawn in the colour of @p role, with
+ * the attributes of the role and @p attrs, on the text's background.  The
+ * view description gives its marks their colours and its references the dim
+ * attribute this way.  Nothing is copied: @p paint lives as long as the box.
+ * Not in the plain fallback (src/mddoc.c). */
+#include <stdint.h>
+struct tui_mddoc;
+typedef struct {
+    const char *text;
+    int         role;        /* a tui_role */
+    uint16_t    attrs;       /* TUI_ATTR_* added to the role's */
+} tui__md_paint;
+void tui__mddoc_paint(struct tui_mddoc *d, const tui__md_paint *paint, int n);
+
 /* tui_scheme_load() with the three directories given, for the tests. */
 #include "tuikit/scheme.h"
 int tui__scheme_load_in(const char *user_dir, const char *etc_dir, const char *share_dir,

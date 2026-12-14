@@ -67,6 +67,8 @@ int main(void) {
     SHOW(tui_treeset);
     SHOW(tui_viewdoc);
     SHOW(tui_viewdoc_col);
+    SHOW(tui_viewdoc_mark);
+    SHOW(tui_viewdoc_more);
     SHOW(tui_viewdoc_page);
     SHOW(tui_yesno);
     return 0;
