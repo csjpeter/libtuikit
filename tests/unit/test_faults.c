@@ -483,6 +483,124 @@ static void test_readline_failures(void) {
     close(p[1]);
 }
 
+/* tui_readline() on a non-terminal: a read error is an error, not the part
+ * of the line read before it; a prompt that cannot be written is one too. */
+static void test_readline_plain_errors(void) {
+    fault_reset();          /* a failed assertion elsewhere left nothing armed */
+    int p[2];
+    ASSERT_EQ_INT(pipe(p), 0, "pipe");
+    tui_readline_opts o;
+    tui_readline_opts_init(&o);
+    o.in_fd = p[0];
+    o.out_fd = -1;
+    char buf[16];
+    ASSERT_EQ_INT(write(p[1], "ab", 2), 2, "half a line");
+    fault_arm(F_READ, 2, 1, EIO);                   /* after "ab" */
+    errno = 0;
+    memset(buf, 'x', sizeof buf);
+    ASSERT_EQ_INT(tui_readline(NULL, buf, sizeof buf, &o), TUI_READLINE_EOF, "a read error is EOF");
+    ASSERT_EQ_INT(errno, EIO, "with the error of read");
+    ASSERT_EQ_STR(buf, "", "and no half line");
+    fault_reset();
+    ASSERT_EQ_INT(write(p[1], "c\n", 2), 2, "a line");
+    errno = 0;
+    ASSERT_EQ_INT(tui_readline("> ", buf, sizeof buf, &o), TUI_READLINE_EOF, "the prompt cannot be written");
+    ASSERT_EQ_INT(errno, EBADF, "with the error of write");
+    ASSERT_EQ_STR(buf, "", "nothing read");
+    o.out_fd = p[1];
+    ASSERT_EQ_INT(tui_readline(NULL, buf, sizeof buf, &o), 1, "the line is still there");
+    ASSERT_EQ_STR(buf, "c", "the line");
+    close(p[1]);
+    ASSERT_EQ_INT(tui_readline(NULL, buf, sizeof buf, &o), TUI_READLINE_EOF, "the end of input");
+    close(p[0]);
+    ASSERT_EQ_INT(pipe(p), 0, "pipe");
+    o.in_fd = p[0];
+    ASSERT_EQ_INT(write(p[1], "de", 2), 2, "a last line without its newline");
+    close(p[1]);
+    ASSERT_EQ_INT(tui_readline(NULL, buf, sizeof buf, &o), 2, "the end of input ends it");
+    ASSERT_EQ_STR(buf, "de", "the last line");
+    close(p[0]);
+}
+
+/* A mode that the terminal does not take back: every caller says so (the
+ * first tcsetattr enters the mode, the second, which fails, restores it). */
+static void test_restore_failures(void) {
+    fault_reset();          /* a failed assertion elsewhere left nothing armed */
+    TPair t;
+    ASSERT(tpair_open(&t, 4, 40) == 0, "openpty");
+    struct termios before;
+    tcgetattr(t.slave, &before);
+
+    tui_tty_raw *raw = tui_tty_raw_enter(t.slave, 0);
+    ASSERT(raw != NULL, "raw");
+    fault_arm(F_TCSETATTR, 0, 1, EIO);
+    errno = 0;
+    ASSERT_EQ_INT(tui_tty_raw_restore(&raw), -1, "raw_restore: the mode is not back");
+    ASSERT_EQ_INT(errno, EIO, "raw_restore: errno");
+    ASSERT(raw == NULL, "raw_restore: freed all the same");
+    fault_reset();
+    ASSERT_EQ_INT(tcsetattr(t.slave, TCSANOW, &before), 0, "the mode put back by the test");
+    raw = tui_tty_raw_enter(t.slave, 0);
+    fault_arm(F_TCSETATTR, 0, 1, EINTR);
+    ASSERT_EQ_INT(tui_tty_raw_restore(&raw), 0, "raw_restore: EINTR retried");
+    fault_reset();
+    raw = tui_tty_raw_enter(t.slave, 0);
+    fault_arm(F_TCSETATTR, 0, 1, EIO);
+    errno = EDOM;
+    tui_tty_raw_exit(&raw);
+    ASSERT_EQ_INT(errno, EDOM, "raw_exit keeps errno");
+    ASSERT(raw == NULL, "raw_exit: freed");
+    fault_reset();
+    ASSERT_EQ_INT(tcsetattr(t.slave, TCSANOW, &before), 0, "the mode put back by the test");
+
+    /* tui_readline on the terminal: the line typed is not handed out. */
+    tui_readline_opts o;
+    tui_readline_opts_init(&o);
+    o.in_fd = o.out_fd = t.slave;
+    char buf[16];
+    char drain[512];
+    pid_t typist = tpair_type_when_raw(&t, "ab\r");
+    fault_arm(F_TCSETATTR, 1, 1, EIO);
+    errno = 0;
+    ASSERT_EQ_INT(tui_readline("> ", buf, sizeof buf, &o), TUI_READLINE_EOF, "readline: restore fails");
+    ASSERT_EQ_INT(errno, EIO, "readline: errno");
+    ASSERT_EQ_STR(buf, "", "readline: no line");
+    fault_reset();
+    int st = 0;
+    ASSERT_EQ_INT((int)waitpid(typist, &st, 0), (int)typist, "readline: the typist ended");
+    ASSERT(WIFEXITED(st) && WEXITSTATUS(st) == 0, "readline: typed");
+    ASSERT_EQ_INT(tcsetattr(t.slave, TCSANOW, &before), 0, "the mode put back by the test");
+    ASSERT(tpair_drain(&t, drain, sizeof drain) >= 0, "terminal drained");
+
+    /* The password read: echo may still be off, so no password. */
+    char pw[16];
+    tpair_type(&t, "pw\n");
+    fault_arm(F_TCSETATTR, 1, 1, EIO);
+    errno = 0;
+    memset(pw, 'x', sizeof pw);
+    ASSERT_EQ_INT(tui_tty_read_password(t.slave, t.slave, NULL, pw, sizeof pw), -1, "password: restore fails");
+    ASSERT_EQ_INT(errno, EIO, "password: errno");
+    ASSERT_EQ_INT(pw[0], 0, "password: wiped");
+    fault_reset();
+    ASSERT_EQ_INT(tcsetattr(t.slave, TCSANOW, &before), 0, "the mode put back by the test");
+    ASSERT(tpair_drain(&t, drain, sizeof drain) >= 0, "terminal drained");
+
+    typist = tpair_type_when_raw(&t, "ab\r");
+    fault_arm(F_TCSETATTR, 1, 1, EIO);
+    errno = 0;
+    memset(pw, 'x', sizeof pw);
+    ASSERT_EQ_INT(tui_tty_read_password_masked(t.slave, t.slave, NULL, pw, sizeof pw), -1,
+                  "masked: restore fails");
+    ASSERT_EQ_INT(errno, EIO, "masked: errno");
+    ASSERT_EQ_INT(pw[0], 0, "masked: wiped");
+    fault_reset();
+    ASSERT_EQ_INT((int)waitpid(typist, &st, 0), (int)typist, "masked: the typist ended");
+    ASSERT(WIFEXITED(st) && WEXITSTATUS(st) == 0, "masked: typed");
+    ASSERT_EQ_INT(tcsetattr(t.slave, TCSANOW, &before), 0, "the mode put back by the test");
+    ASSERT(tpair_drain(&t, drain, sizeof drain) >= 0, "terminal drained");
+    tpair_close(&t);
+}
+
 /* ── tui_tty ─────────────────────────────────────────────────────────── */
 
 static void test_tty_failures(void) {
@@ -930,6 +1048,8 @@ static const TestCase tests[] = {
     TEST_CASE(test_lineedit_failures),
     TEST_CASE(test_lineedit_run_failures),
     TEST_CASE(test_readline_failures),
+    TEST_CASE(test_readline_plain_errors),
+    TEST_CASE(test_restore_failures),
     TEST_CASE(test_tty_failures),
     TEST_CASE(test_term_open_failures),
     TEST_CASE(test_term_runtime_failures),

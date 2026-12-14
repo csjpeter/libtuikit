@@ -428,6 +428,7 @@ int  tui_tty_rows(int fd);                 /* 0 when unknown (email-cli)  */
 typedef struct tui_tty_raw tui_tty_raw;    /* opaque saved state */
 tui_tty_raw *tui_tty_raw_enter(int fd, unsigned flags);   /* NULL + errno */
 void tui_tty_raw_exit(tui_tty_raw **state);               /* NULL-safe, sets NULL */
+int  tui_tty_raw_restore(tui_tty_raw **state);            /* the same; 0 / -1 + errno (TUI-168) */
 #if defined(__GNUC__)
 #define TUI_RAII_RAW __attribute__((cleanup(tui_tty_raw_exit)))
 #endif
@@ -1026,6 +1027,15 @@ widget the program routes events to first.
     `localtime_r`), which reads on a thread; the unit tests give their own
     through `tui__filechooser_open_from()`: synchronous, or on a thread held
     until the test lets it go.
+  - *Failures are shown, never read as data* (TUI-168): a `readdir` that
+    fails part way fails the listing (`cannot read: ...`, not a short list);
+    an entry whose `fstatat` fails (read but no search right) is marked
+    unknown, keeps the type of the listing (`d_type`) and shows `?` for size
+    and date; a time `localtime_r` cannot tell is `?`; rows that cannot be
+    allocated say `cannot read: Cannot allocate memory`, not `0 entries`; a
+    replace question that cannot be made is refused in the status row. A
+    start path too long for the chooser is `ENAMETOOLONG` from
+    `tui_filechooser_open`.
   - *The background read*: a detached thread reads one directory through the
     source (sorted) into a job shared by reference with the dialog, so closing the dialog or moving on never waits for a stuck
     mount and the thread frees the job if it is the last holder. It wakes the

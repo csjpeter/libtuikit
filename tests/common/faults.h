@@ -21,7 +21,7 @@
 
 typedef enum {
     F_MALLOC, F_CALLOC, F_REALLOC, F_PIPE, F_FCNTL, F_TCGETATTR, F_TCSETATTR,
-    F_POLL, F_READ, F_WRITE, F_SOCKETPAIR, F_PTHREAD_CREATE, F_COUNT
+    F_POLL, F_READ, F_WRITE, F_SOCKETPAIR, F_PTHREAD_CREATE, F_READDIR, F_COUNT
 } fault_fn;
 
 /* Lets @p skip calls of @p fn through, then fails the next @p times calls

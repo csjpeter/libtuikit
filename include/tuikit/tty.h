@@ -69,6 +69,14 @@ TUI_API tui_tty_raw *tui_tty_raw_enter(int fd, unsigned flags);
  */
 TUI_API void tui_tty_raw_exit(tui_tty_raw **state);
 
+/**
+ * @brief tui_tty_raw_exit() that reports the restore: the saved mode back,
+ *        the state freed and @p *state NULL in every case.
+ * @return 0 (also with NULL or *state == NULL), or -1 with errno when the
+ *         terminal did not take the saved mode back (since 0.3.4).
+ */
+TUI_API int tui_tty_raw_restore(tui_tty_raw **state);
+
 #if defined(__GNUC__)
 /** @brief Declares a tui_tty_raw pointer restored when it leaves scope. */
 #  define TUI_RAII_RAW __attribute__((cleanup(tui_tty_raw_exit)))

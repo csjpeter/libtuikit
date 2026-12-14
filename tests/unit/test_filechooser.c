@@ -22,6 +22,7 @@
 #include "../../src/fcsource.h"
 
 #include <errno.h>
+#include <limits.h>
 #include <pthread.h>
 #include <pwd.h>
 #include <poll.h>
@@ -42,12 +43,13 @@ typedef struct {
     const char     *home;       /* the caller's own home; NULL: none */
     const char     *cwd;        /* the working directory; NULL: none */
     int             list_err;   /* not 0: every listing fails with it */
+    int             time_fails; /* the local time cannot be told */
     int             held;       /* a reader thread waits while it is set */
     pthread_mutex_t mu;
     pthread_cond_t  go;
 } Fake;
 
-static Fake g_fake = { NULL, NULL, 0, 0, PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER };
+static Fake g_fake = { NULL, NULL, 0, 0, 0, PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER };
 
 /* The listing of the test tree on disk, after the test let a held read go. */
 static int fake_list(void *ctx, const char *dir, tui__fc_entry **ent, int *n) {
@@ -76,9 +78,9 @@ static int fake_home(void *ctx, const char *user, char *out, size_t cap) {
     return put(strcmp(user, "root") == 0 ? "/root-of-the-fake" : NULL, out, cap);
 }
 
-static void fake_time(void *ctx, time_t t, struct tm *out) {
-    (void)ctx;
-    gmtime_r(&t, out);
+static int fake_time(void *ctx, time_t t, struct tm *out) {
+    if (((Fake *)ctx)->time_fails) return -1;
+    return gmtime_r(&t, out) ? 0 : -1;
 }
 
 static void hold(int on) {
@@ -93,6 +95,7 @@ static void fake_reset(void) {
     g_fake.home = g_root;
     g_fake.cwd = g_root;
     g_fake.list_err = 0;
+    g_fake.time_fails = 0;
 }
 
 /* tui_filechooser_open() with the suite's source: at once, or on a thread. */
@@ -747,6 +750,77 @@ static void test_disk_listing(void) {
     ASSERT_EQ_INT(d->list(d->ctx, g_root, &ent, &n), ENOMEM, "a name cannot be copied");
     fault_reset();
     ASSERT(ent == NULL && n == 0, "what was read is freed");
+    fault_arm(F_READDIR, 3, 1, EIO);
+    ASSERT_EQ_INT(d->list(d->ctx, g_root, &ent, &n), EIO, "a read error is not the end of the list");
+    ASSERT_EQ_INT(fault_calls(F_READDIR), 4, "it came after three entries");
+    fault_reset();
+    ASSERT(ent == NULL && n == 0, "what was read before it is freed");
+}
+
+/* A directory with read but no search right: the names, but no facts. */
+static void make_locked(char *dir, size_t cap) {
+    snprintf(dir, cap, "%s/fc-locked-%d", TUIKIT_TEST_TMPDIR, (int)getpid());
+    char p[400];
+    ASSERT(mkdir(dir, 0755) == 0, "the directory");
+    snprintf(p, sizeof p, "%s/sub", dir);
+    ASSERT(mkdir(p, 0755) == 0, "a directory in it");
+    snprintf(p, sizeof p, "%s/file.txt", dir);
+    FILE *fp = fopen(p, "w");
+    ASSERT(fp != NULL, "a file in it");
+    if (fp) ASSERT_EQ_INT(fclose(fp), 0, "the file is written");
+    ASSERT_EQ_INT(chmod(dir, 0644), 0, "the search right is taken");
+    struct stat st;
+    errno = 0;
+    ASSERT(stat(p, &st) == -1 && errno == EACCES, "its entries cannot be read (the test runs as an ordinary user)");
+}
+
+static void drop_locked(const char *dir) {
+    char p[400];
+    ASSERT_EQ_INT(chmod(dir, 0755), 0, "the search right is given back");
+    snprintf(p, sizeof p, "%s/file.txt", dir);
+    ASSERT_EQ_INT(unlink(p), 0, "the file is removed");
+    snprintf(p, sizeof p, "%s/sub", dir);
+    ASSERT_EQ_INT(rmdir(p), 0, "the inner directory is removed");
+    ASSERT_EQ_INT(rmdir(dir), 0, "the directory is removed");
+}
+
+static void test_disk_unknown_entries(void) {
+    char dir[300];
+    make_locked(dir, sizeof dir);
+    const tui__fc_source *d = &tui__fc_disk;
+    tui__fc_entry *ent;
+    int n;
+    ASSERT_EQ_INT(d->list(d->ctx, dir, &ent, &n), 0, "the names are listed");
+    ASSERT_EQ_INT(n, 2, "both");
+    const tui__fc_entry *e = entry_named(ent, n, "file.txt");
+    ASSERT(e && e->unknown == 1 && e->is_dir == 0, "a file whose facts cannot be read is unknown");
+    e = entry_named(ent, n, "sub");
+    ASSERT(e && e->unknown == 1 && e->is_dir == 1, "a directory keeps the type of the listing");
+    free_entries(ent, n);
+    ASSERT_EQ_INT(d->list(d->ctx, g_root, &ent, &n), 0, "the tree");
+    e = entry_named(ent, n, "a.txt");
+    ASSERT(e && e->unknown == 0, "an entry that can be read is known");
+    free_entries(ent, n);
+
+    /* The chooser: "?" for what is not known, and DIR mode still has the directory. */
+    tui_filechooser fc;
+    ASSERT_EQ_INT(open_fake(&fc, args(TUI_FC_OPEN, dir), 0), 0, "open");
+    Fx f;
+    ASSERT(fx_open(&f, 24, 80) == 0, "fixtures");
+    fx_draw(&f, &fc);
+    ASSERT(has(row(&f, 4), "2 entries"), "both are counted");
+    ASSERT(has(row(&f, 6), "sub/") && has(row(&f, 6), "  ? ") && !has(row(&f, 6), "1970"),
+           "the directory: no date");
+    ASSERT(has(row(&f, 7), "file.txt") && has(row(&f, 7), "     ? ?"), "the file: no size, no date");
+    ASSERT(!has(row(&f, 7), "1970") && !has(row(&f, 7), "0B"), "not an empty file of 1970");
+    tui_filechooser_free(&fc);
+    ASSERT_EQ_INT(open_fake(&fc, args(TUI_FC_DIR, dir), 0), 0, "open for a directory");
+    fx_draw(&f, &fc);
+    ASSERT(has(row(&f, 4), "1 entry"), "the directory is offered");
+    ASSERT(has(row(&f, 7), "sub/"), "after . and ..");
+    tui_filechooser_free(&fc);
+    fx_close(&f);
+    drop_locked(dir);
 }
 
 static void test_disk_home_cwd_and_time(void) {
@@ -774,10 +848,12 @@ static void test_disk_home_cwd_and_time(void) {
     fault_reset();
     struct tm a, b;
     time_t t = 1767323045;
-    d->local_time(d->ctx, t, &a);
+    ASSERT_EQ_INT(d->local_time(d->ctx, t, &a), 0, "a time that can be told");
     localtime_r(&t, &b);
     ASSERT(a.tm_year == b.tm_year && a.tm_mday == b.tm_mday && a.tm_hour == b.tm_hour &&
            a.tm_min == b.tm_min, "the local time");
+    time_t far = (time_t)LLONG_MAX;
+    ASSERT_EQ_INT(d->local_time(d->ctx, far, &a), -1, "a year past int: no time, not 1970");
 }
 
 /* ── Failures ────────────────────────────────────────────────────────── */
@@ -896,8 +972,12 @@ static void test_open_faults(void) {
     memset(longpath, 'x', sizeof longpath - 1);
     longpath[0] = '/';
     longpath[sizeof longpath - 1] = '\0';
+    errno = EDOM;                              /* a stale errno is not the answer */
     ASSERT_EQ_INT(open_fake(&fc, args(TUI_FC_OPEN, longpath), 0), -1, "a path too long");
+    ASSERT_EQ_INT(errno, ENAMETOOLONG, "a path too long: ENAMETOOLONG");
+    errno = 0;
     ASSERT_EQ_INT(open_fake(&fc, args(TUI_FC_OPEN, longpath + 1), 0), -1, "a relative path too long");
+    ASSERT_EQ_INT(errno, ENAMETOOLONG, "a relative path too long: ENAMETOOLONG");
     Fx f;
     ASSERT(fx_open(&f, 24, 80) == 0, "fixtures");
     opens_without_read(&f, (Fault){ F_CALLOC, 1, ENOMEM, "cannot read: Cannot allocate memory" });   /* the job */
@@ -905,6 +985,58 @@ static void test_open_faults(void) {
     opens_without_read(&f, (Fault){ F_FCNTL, 0, EMFILE, "cannot read: Too many open files" });   /* its descriptor */
     fx_close(&f);
     ASSERT(threads_ended(), "no reader is left");
+}
+
+/* Failures after the open are shown, never read as data: a directory that
+ * cannot be read to its end, a time that cannot be told, rows without
+ * memory, a replace question that cannot be asked. */
+static void test_failures_shown(void) {
+    fake_reset();
+    tui_filechooser fc;
+    Fx f;
+    ASSERT(fx_open(&f, 24, 80) == 0, "fixtures");
+    fault_arm(F_READDIR, 2, 1, EIO);
+    ASSERT_EQ_INT(open_at(&fc, TUI_FC_OPEN, NULL, NULL), 0, "open");
+    fault_reset();
+    fx_draw(&f, &fc);
+    ASSERT(has(row(&f, 4), "cannot read: Input/output error"), "a read error is shown");
+    ASSERT(!has(row(&f, 4), "entries"), "not a short list");
+    tui_filechooser_free(&fc);
+
+    g_fake.time_fails = 1;
+    ASSERT_EQ_INT(open_at(&fc, TUI_FC_OPEN, NULL, NULL), 0, "open");
+    fx_draw(&f, &fc);
+    ASSERT(has(row(&f, 9), "a.txt") && has(row(&f, 9), "    3B ?"), "the size, and no date");
+    ASSERT(!has(row(&f, 9), "1970"), "not 1970");
+    g_fake.time_fails = 0;
+    fx_draw(&f, &fc);
+    ASSERT(has(row(&f, 9), "    3B 2026-01-02 03:04"), "the date when it can be told");
+
+    fault_arm(F_MALLOC, 0, 1, ENOMEM);
+    tui_filechooser_set_hidden(&fc, 1);        /* the rows are made again */
+    fault_reset();
+    fx_draw(&f, &fc);
+    ASSERT(has(row(&f, 4), "cannot read: Cannot allocate memory"), "no memory for the rows is shown");
+    ASSERT(!has(row(&f, 4), "0 entries"), "not an empty directory");
+    tui_filechooser_set_hidden(&fc, 0);
+    fx_draw(&f, &fc);
+    ASSERT(has(row(&f, 4), "6 entries"), "the rows are back");
+    tui_filechooser_free(&fc);
+
+    ASSERT_EQ_INT(open_at(&fc, TUI_FC_SAVE, NULL, NULL), 0, "open to save");
+    send(&fc, "a.txt");
+    tui_event enter = { .type = TUI_EV_KEY, .key = TUI_KEY_ENTER };
+    fault_arm(F_MALLOC, 0, 1, ENOMEM);
+    ASSERT_EQ_INT(tui_filechooser_handle(&fc, &enter), TUI_FC_ACTIVE, "the question cannot be made");
+    fault_reset();
+    fx_draw(&f, &fc);
+    ASSERT_SCREEN_NOT_CONTAINS(f.s, "Replace file");
+    ASSERT(has(row(&f, 4), "cannot ask to replace: Cannot allocate memory"), "the refusal is shown");
+    ASSERT_EQ_INT(tui_filechooser_handle(&fc, &enter), TUI_FC_ACTIVE, "asked again");
+    fx_draw(&f, &fc);
+    ASSERT_SCREEN_CONTAINS(f.s, "Replace file");
+    tui_filechooser_free(&fc);
+    fx_close(&f);
 }
 
 /* Every allocation of an open in turn: it either fails or opens without a
@@ -1126,10 +1258,12 @@ static const TestCase tests[] = {
     TEST_CASE(test_held_read_does_not_stop_the_keys),
     TEST_CASE(test_real_reader_thread),
     TEST_CASE(test_disk_listing),
+    TEST_CASE(test_disk_unknown_entries),
     TEST_CASE(test_disk_home_cwd_and_time),
     TEST_CASE(test_unreadable_and_arguments),
     TEST_CASE(test_dangling_link_and_long_typing),
     TEST_CASE(test_open_faults),
+    TEST_CASE(test_failures_shown),
     TEST_CASE(test_every_allocation_of_an_open),
     TEST_CASE(test_small_and_scrolling),
     TEST_CASE(test_many_entries),

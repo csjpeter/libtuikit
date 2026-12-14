@@ -86,7 +86,22 @@ seconds.
 All of them are negative; on any of them
 .I buf
 is the empty string.
-The terminal mode is restored on every return.
+The terminal mode is restored on every return; when the terminal does
+not take it back, the result is
+.B TUI_READLINE_EOF
+with
+.IR errno ,
+whatever was typed.
+When
+.I in_fd
+is not a terminal, a read error is
+.B TUI_READLINE_EOF
+with
+.I errno
+and an empty
+.IR buf ,
+however much of the line was read, as is a prompt that cannot be
+written; only the end of the input ends a line without its newline.
 .SH SEE ALSO
 .BR tui_lineedit_init (3),
 .BR tui_tty_raw_enter (3),

@@ -20,11 +20,10 @@ branches	src/dialog.c	tui_dialog_render	117	past the check when the list was mad
 branches	src/fieldset.c	tui_dialog_form_render	23	past the check when the list was made
 branches	src/fieldset.c	tui_fieldset_handle	40	past the check when the list was made
 branches	src/fieldset.c	tui_fieldset_render	29	past the check when the list was made
-branches	src/filechooser.c	activate	27	past the check when the list was made
+branches	src/filechooser.c	activate	26	past the check when the list was made
 branches	src/filechooser.c	complete	22	past the check when the list was made
 branches	src/filechooser.c	norm	18	past the check when the list was made
 branches	src/filechooser.c	tui_filechooser_handle	35	past the check when the list was made
-branches	src/filechooser.c	tui_filechooser_render	19	past the check when the list was made
 branches	src/header.c	layout	18	past the check when the list was made
 branches	src/histview.c	tui_histview_handle	23	past the check when the list was made
 branches	src/htmlrender.c	add_cp	26	past the check when the list was made
@@ -234,7 +233,6 @@ global	src/tty.c	g_pw_saved	1	past the check when the list was made
 lines	src/decoder.c	parse_csi	98	past the check when the list was made
 lines	src/dialog.c	tui_dialog_handle	119	past the check when the list was made
 lines	src/dialog.c	tui_dialog_render	230	past the check when the list was made
-lines	src/filechooser.c	activate	81	past the check when the list was made
 lines	src/htmlrender.c	end_ent	82	past the check when the list was made
 lines	src/htmlrender.c	open_tag	151	past the check when the list was made
 lines	src/htmlrender.c	parse	159	past the check when the list was made

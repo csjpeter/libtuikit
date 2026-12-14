@@ -66,6 +66,7 @@ typedef struct {
     fc_job      *job;
     int          loading;
     int          lerr;             /* errno of the last read, 0 when it worked */
+    int          rows_err;         /* errno of the last rebuild of the rows, 0 when it worked */
     fc_entry    *all;
     int          nall;
     fc_row      *rows;
@@ -243,9 +244,12 @@ static void rebuild(fc_priv *p, int keep) {
     int cap = p->nall + 2;
     p->rows = malloc((size_t)cap * sizeof *p->rows);
     if (!p->rows) {
+        /* Not "0 entries": the status row says why the list is empty. */
         tui_listview_set_count(&p->list, 0);
+        p->rows_err = ENOMEM;
         return;
     }
+    p->rows_err = 0;
     if (p->mode == TUI_FC_DIR) p->rows[p->nrows++] = (fc_row){ -1, 1 };
     if (strcmp(p->dir, "/") != 0) p->rows[p->nrows++] = (fc_row){ -1, 2 };
     for (int i = 0; i < p->nall; i++)
@@ -511,6 +515,19 @@ static void refuse(fc_priv *p, const char *what, const char *name) {
     snprintf(p->msg, sizeof p->msg, "%s: %s", what, name);
 }
 
+/* Save mode, an existing file: the question, or why it cannot be asked. */
+static void ask_replace(fc_priv *p, const char *name, const char *abs) {
+    char text[FC_PATH + 40];
+    snprintf(text, sizeof text, "%s exists.\nReplace it?", name);
+    tui_dialog_free(&p->confirm);
+    if (tui_dialog_confirm(&p->confirm, "Replace file", text, 0) != 0) {
+        refuse(p, "cannot ask to replace", strerror(errno));
+        return;
+    }
+    p->confirming = 1;
+    snprintf(p->path, sizeof p->path, "%s", abs);
+}
+
 static void choose(tui_filechooser *fc, const char *path) {
     fc_priv *p = fc->priv;
     snprintf(p->path, sizeof p->path, "%s", path);
@@ -587,17 +604,8 @@ static void activate(tui_filechooser *fc) {
         else choose(fc, abs);
         return;
     }
-    if (fc->mode == TUI_FC_SAVE) {
-        char text[FC_PATH + 40];
-        snprintf(text, sizeof text, "%s exists.\nReplace it?", name);
-        tui_dialog_free(&p->confirm);
-        if (tui_dialog_confirm(&p->confirm, "Replace file", text, 0) == 0) {
-            p->confirming = 1;
-            snprintf(p->path, sizeof p->path, "%s", abs);
-        }
-        return;
-    }
-    choose(fc, abs);
+    if (fc->mode == TUI_FC_SAVE) ask_replace(p, name, abs);
+    else choose(fc, abs);
 }
 
 /* Backspace with nothing typed after the directory goes up one. */
@@ -707,9 +715,14 @@ int tui__filechooser_open_from(tui_filechooser *fc, const tui__fc_open_args *a) 
     char cwd[FC_PATH], dir[FC_PATH];
     const char *base = "/";
     if (p->src.cwd(p->src.ctx, cwd, sizeof cwd) == 0) base = cwd;
-    if (!p->title || (filter && !p->filter) || norm(base, start ? start : ".", dir, sizeof dir) != 0 ||
-        socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, p->sock) != 0) {
-        int e = errno ? errno : ENOMEM;
+    int e = 0;                         /* each failure names its own cause */
+    if (!p->title || (filter && !p->filter))
+        e = ENOMEM;
+    else if (norm(base, start ? start : ".", dir, sizeof dir) != 0)
+        e = ENAMETOOLONG;
+    else if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, p->sock) != 0)
+        e = errno;
+    if (e) {
         tui_filechooser_free(fc);
         errno = e;
         return -1;
@@ -776,11 +789,12 @@ static void fmt_size(off_t size, char *out, size_t n) {
     snprintf(out, n, v < 10 ? "%.1f%c" : "%.0f%c", v, unit[k]);
 }
 
+/* The date of @p t, or "?" when the source cannot tell it. */
 static void fmt_date(const fc_priv *p, time_t t, char *out, size_t n) {
     struct tm tm;
     memset(&tm, 0, sizeof tm);
-    p->src.local_time(p->src.ctx, t, &tm);
-    strftime(out, n, "%Y-%m-%d %H:%M", &tm);
+    if (p->src.local_time(p->src.ctx, t, &tm) != 0 || strftime(out, n, "%Y-%m-%d %H:%M", &tm) == 0)
+        snprintf(out, n, "?");
 }
 
 static void draw_row(void *ctx, tui_canvas row, int index, int selected) {
@@ -808,13 +822,38 @@ static void draw_row(void *ctx, tui_canvas row, int index, int selected) {
     if (!meta || r->special) return;
     const fc_entry *e = &p->all[r->ent];
     char size[24], date[24];
-    if (!e->is_dir) {
-        fmt_size(e->size, size, sizeof size);
+    if (!e->is_dir) {                              /* an unknown entry: "?" for what is not known */
+        if (e->unknown) snprintf(size, sizeof size, "?");
+        else fmt_size(e->size, size, sizeof size);
         tui_canvas_put_aligned(tui_canvas_sub(row, tui_rect_make(0, sc, 1, 6)), 0, size,
                                TUI_ALIGN_RIGHT, st);
     }
-    fmt_date(p, e->mtime, date, sizeof date);
+    if (e->unknown) snprintf(date, sizeof date, "?");
+    else fmt_date(p, e->mtime, date, sizeof date);
     tui_canvas_put(row, 0, dc, date, st);
+}
+
+/* The status row into @p line: what is going on, what went wrong, or what
+ * is shown; the style is the return value. */
+static tui_style status_line(const fc_priv *p, char *line, size_t cap) {
+    if (p->msg[0]) {
+        snprintf(line, cap, "%s", p->msg);
+        return tui_scheme_style(TUI_ROLE_ERROR);
+    }
+    if (p->loading) {
+        snprintf(line, cap, "Reading...");
+        return tui_scheme_style(TUI_ROLE_PROGRESS);
+    }
+    if (p->lerr || p->rows_err) {
+        snprintf(line, cap, "cannot read: %s", strerror(p->lerr ? p->lerr : p->rows_err));
+        return tui_scheme_style(TUI_ROLE_ERROR);
+    }
+    int n = 0;
+    for (int i = 0; i < p->nrows; i++) n += p->rows[i].special == 0;
+    snprintf(line, cap, "%d %s%s%s%s", n, n == 1 ? "entry" : "entries",
+             p->show_hidden ? ", hidden shown" : "", p->filter ? ", filter " : "",
+             p->filter ? p->filter : "");
+    return tui_scheme_style(TUI_ROLE_HINT);
 }
 
 void tui_filechooser_render(tui_filechooser *fc, tui_canvas c) {
@@ -832,25 +871,8 @@ void tui_filechooser_render(tui_filechooser *fc, tui_canvas c) {
     int rows = tui_canvas_rows(cc), cols = tui_canvas_cols(cc);
     tui_screen_set_cursor(c.screen, 0, 0, 0);
 
-    /* The status row: what is going on, what went wrong, or what is shown. */
     char line[400];
-    tui_style sst = tui_scheme_style(TUI_ROLE_HINT);
-    if (p->msg[0]) {
-        snprintf(line, sizeof line, "%s", p->msg);
-        sst = tui_scheme_style(TUI_ROLE_ERROR);
-    } else if (p->loading) {
-        snprintf(line, sizeof line, "Reading...");
-        sst = tui_scheme_style(TUI_ROLE_PROGRESS);
-    } else if (p->lerr) {
-        snprintf(line, sizeof line, "cannot read: %s", strerror(p->lerr));
-        sst = tui_scheme_style(TUI_ROLE_ERROR);
-    } else {
-        int n = 0;
-        for (int i = 0; i < p->nrows; i++) n += p->rows[i].special == 0;
-        snprintf(line, sizeof line, "%d %s%s%s%s", n, n == 1 ? "entry" : "entries",
-                 p->show_hidden ? ", hidden shown" : "", p->filter ? ", filter " : "",
-                 p->filter ? p->filter : "");
-    }
+    tui_style sst = status_line(p, line, sizeof line);
     if (rows > 1) {                                /* a rule under the field, the status set in it */
         tui_canvas rule = tui_canvas_sub(cc, tui_rect_make(1, 0, 1, cols));
         tui_canvas_hline(rule, 0, 0, cols, tui_scheme_style(TUI_ROLE_FRAME));

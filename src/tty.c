@@ -85,6 +85,13 @@ int tui__apply_mode(int fd, const struct termios *want) {
     return 0;
 }
 
+int tui__restore_mode(int fd, const struct termios *saved) {
+    while (tcsetattr(fd, TCSANOW, saved) != 0) {
+        if (errno != EINTR) return -1;
+    }
+    return 0;
+}
+
 int tui_tty_is(int fd) {
     return isatty(fd) ? 1 : 0;
 }
@@ -119,8 +126,9 @@ tui_tty_raw *tui_tty_raw_enter(int fd, unsigned flags) {
     tui__make_raw(&raw, flags);
     if (tui__apply_mode(fd, &raw) != 0) {
         int e = errno;
-        /* Part of the change may have taken: put everything back. */
-        tcsetattr(fd, TCSANOW, &st->saved);
+        /* Part of the change may have taken: put everything back.  The
+         * error reported is the first one; a failed rollback adds none. */
+        (void)tui__restore_mode(fd, &st->saved);
         free(st);
         errno = e;
         return NULL;
@@ -128,12 +136,21 @@ tui_tty_raw *tui_tty_raw_enter(int fd, unsigned flags) {
     return st;
 }
 
-void tui_tty_raw_exit(tui_tty_raw **state) {
-    if (!state || !*state) return;
+int tui_tty_raw_restore(tui_tty_raw **state) {
+    if (!state || !*state) return 0;
+    int rc = tui__restore_mode((*state)->fd, &(*state)->saved);
     int e = errno;
-    while (tcsetattr((*state)->fd, TCSANOW, &(*state)->saved) != 0 && errno == EINTR) {}
     free(*state);
     *state = NULL;
+    errno = e;
+    return rc;
+}
+
+/* The cleanup form (TUI_RAII_RAW): it has no caller to tell, so it keeps
+ * errno; a caller that must know uses tui_tty_raw_restore(). */
+void tui_tty_raw_exit(tui_tty_raw **state) {
+    int e = errno;
+    (void)tui_tty_raw_restore(state);
     errno = e;
 }
 
@@ -283,6 +300,15 @@ static void pw_remove(void) {
     g_pw_fd = -1;
 }
 
+/* The mode back after a password read: @p rc, or -1 with the error in
+ * *@p e when the terminal did not take it (echo may still be off: the
+ * password is not handed out). */
+static int pw_restore(int fd, const struct termios *saved, int rc, int *e) {
+    if (tui__restore_mode(fd, saved) == 0 || rc < 0) return rc;
+    *e = errno;
+    return -1;
+}
+
 int tui_tty_read_password(int in_fd, int out_fd, const char *prompt,
                           char *buf, size_t size) {
     if (!buf || size == 0) {
@@ -310,14 +336,15 @@ int tui_tty_read_password(int in_fd, int out_fd, const char *prompt,
     if (prompt && (tui__write_all(out_fd, prompt, strlen(prompt)) != 0 ||
                    tui__write_all(out_fd, ": ", 2) != 0)) {
         int e = errno;
-        tcsetattr(in_fd, TCSANOW, &saved);
+        (void)tui__restore_mode(in_fd, &saved);   /* the write's error is the one reported */
         pw_remove();
         errno = e;
         return -1;
     }
     int n = read_line(in_fd, buf, size);
     int e = errno;
-    tcsetattr(in_fd, TCSANOW, &saved);
+    n = pw_restore(in_fd, &saved, n, &e);
+    if (n < 0) memset(buf, 0, size);                   /* nothing of a password is left */
     pw_remove();
     if (tui__write_all(out_fd, "\n", 1) != 0 && n >= 0) return -1;
     errno = e;
@@ -416,7 +443,7 @@ int tui_tty_read_password_masked(int in_fd, int out_fd, const char *prompt,
         }
     }
     buf[len] = '\0';
-    tcsetattr(in_fd, TCSANOW, &saved);
+    rc = pw_restore(in_fd, &saved, rc, &e);
     pw_remove();
     if (rc < 0) {
         memset(buf, 0, size);

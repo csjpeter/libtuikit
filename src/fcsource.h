@@ -21,18 +21,22 @@
 
 /* One entry of a directory: the name without the directory, whether it is a
  * directory (a link is what it points to; a dangling link a file), its size
- * in bytes and its modification time. */
+ * in bytes and its modification time.  @c unknown: its facts could not be
+ * read (a directory with read but no search right); then size and mtime
+ * mean nothing, and is_dir is what the directory listing said. */
 typedef struct {
     char  *name;
     int    is_dir;
     off_t  size;
     time_t mtime;
+    int    unknown;
 } tui__fc_entry;
 
 typedef struct tui__fc_source {
     /* The entries of @p dir (with a trailing slash), "." and ".." left out,
      * in any order: 0 with a malloc'd array in *@p ent (each name malloc'd)
-     * and its length in *@p n, or an errno value with nothing to free.
+     * and its length in *@p n, or an errno value with nothing to free; a
+     * directory that cannot be read to its end is an error, not a short list.
      * With @c threaded it runs on a reader thread: it touches nothing of
      * the chooser. */
     int (*list)(void *ctx, const char *dir, tui__fc_entry **ent, int *n);
@@ -41,8 +45,9 @@ typedef struct tui__fc_source {
     /* The home directory of @p user ("": the caller's own) into @p out: 0,
      * or -1 when there is none or it does not fit. */
     int (*home)(void *ctx, const char *user, char *out, size_t cap);
-    /* The local time of @p t, broken down, into @p out. */
-    void (*local_time)(void *ctx, time_t t, struct tm *out);
+    /* The local time of @p t, broken down, into @p out: 0, or -1 when it
+     * cannot be told (a time out of range). */
+    int (*local_time)(void *ctx, time_t t, struct tm *out);
     void *ctx;     /* given to every call; it and the source outlive every read started */
     int threaded;  /* 1: list() runs on a reader thread; 0: at once, in the caller */
 } tui__fc_source;

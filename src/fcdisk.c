@@ -26,29 +26,40 @@ static char *copy_name(const struct dirent *de) {
     return p;
 }
 
-/* The entry @p de of the open directory @p d into @p e: 0, or ENOMEM. */
+/* The entry @p de of the open directory @p d into @p e: 0, or ENOMEM.  An
+ * entry whose facts cannot be read (no search right, gone meanwhile) is
+ * marked unknown, its type taken from the listing, never shown as an empty
+ * file of 1970. */
 static int read_entry(DIR *d, const struct dirent *de, tui__fc_entry *e) {
     struct stat st;
-    memset(&st, 0, sizeof st);                           /* gone meanwhile: no type, no size */
-    if (fstatat(dirfd(d), de->d_name, &st, 0) != 0)      /* a dangling link: the link itself */
-        (void)fstatat(dirfd(d), de->d_name, &st, AT_SYMLINK_NOFOLLOW);
+    memset(&st, 0, sizeof st);
+    memset(e, 0, sizeof *e);
+    if (fstatat(dirfd(d), de->d_name, &st, 0) == 0 ||                    /* what a link points to */
+        fstatat(dirfd(d), de->d_name, &st, AT_SYMLINK_NOFOLLOW) == 0) {  /* a dangling link: itself */
+        e->is_dir = S_ISDIR(st.st_mode) ? 1 : 0;
+        e->size = st.st_size;
+        e->mtime = st.st_mtime;
+    } else {
+        e->is_dir = de->d_type == DT_DIR ? 1 : 0;
+        e->unknown = 1;
+    }
     e->name = copy_name(de);
-    if (!e->name) return ENOMEM;
-    e->is_dir = S_ISDIR(st.st_mode) ? 1 : 0;
-    e->size = st.st_size;
-    e->mtime = st.st_mtime;
-    return 0;
+    return e->name ? 0 : ENOMEM;
 }
 
 static int is_dot(const char *name) {
     return !strcmp(name, ".") || !strcmp(name, "..");
 }
 
-/* Every entry of the open directory @p d into the growing *@p ent: 0, or ENOMEM. */
+/* Every entry of the open directory @p d into the growing *@p ent: 0,
+ * ENOMEM, or the error of readdir(3), which ends a listing with NULL as
+ * the end does and tells them apart by errno alone. */
 static int read_entries(DIR *d, tui__fc_entry **ent, int *n) {
     int cap = 0;
-    const struct dirent *de;
-    while ((de = readdir(d)) != NULL) {
+    for (;;) {
+        errno = 0;
+        const struct dirent *de = readdir(d);
+        if (!de) return errno;
         if (is_dot(de->d_name)) continue;
         if (*n == cap) {
             int ncap = cap ? cap * 2 : 64;
@@ -60,7 +71,6 @@ static int read_entries(DIR *d, tui__fc_entry **ent, int *n) {
         if (read_entry(d, de, &(*ent)[*n]) != 0) return ENOMEM;
         (*n)++;
     }
-    return 0;
 }
 
 static int disk_list(void *ctx, const char *dir, tui__fc_entry **ent, int *n) {
@@ -107,11 +117,11 @@ static int disk_home(void *ctx, const char *user, char *out, size_t cap) {
     return passwd_home(user, out, cap);
 }
 
-static void disk_local_time(void *ctx, time_t t, struct tm *out) {
+static int disk_local_time(void *ctx, time_t t, struct tm *out) {
     (void)ctx;
     memset(out, 0, sizeof *out);
     tzset();
-    localtime_r(&t, out);
+    return localtime_r(&t, out) ? 0 : -1;
 }
 
 const tui__fc_source tui__fc_disk = {

@@ -497,10 +497,13 @@ void tui_readline_opts_init(tui_readline_opts *o) {
     o->out_fd = STDOUT_FILENO;
 }
 
-/* tg-cli's non-TTY path: the prompt, then a plain line read with read(2). */
+/* tg-cli's non-TTY path: the prompt, then a plain line read with read(2).
+ * A read error is an error, not the part of the line read before it, as
+ * read_line() in tty.c; only the end of the input ends a line early. */
 static int readline_plain(const tui_readline_opts *o, const char *prompt,
                           char *buf, size_t size) {
-    if (prompt && *prompt) tui__write_all(o->out_fd, prompt, strlen(prompt));
+    if (prompt && *prompt && tui__write_all(o->out_fd, prompt, strlen(prompt)) != 0)
+        return TUI_READLINE_EOF;
     size_t len = 0;
     int got = 0;
     for (;;) {
@@ -510,7 +513,11 @@ static int readline_plain(const tui_readline_opts *o, const char *prompt,
             if (o->interrupt && *o->interrupt) return TUI_READLINE_INTERRUPT;
             continue;
         }
-        if (n <= 0) {
+        if (n < 0) {
+            buf[0] = '\0';
+            return TUI_READLINE_EOF;
+        }
+        if (n == 0) {
             if (!got) return TUI_READLINE_EOF;
             break;
         }
@@ -521,6 +528,15 @@ static int readline_plain(const tui_readline_opts *o, const char *prompt,
     }
     buf[len] = '\0';
     return (int)len;
+}
+
+/* The mode back after tui_readline(): @p rc, or TUI_READLINE_EOF with the
+ * error in *@p e when the terminal did not take it (it may still be raw:
+ * an error, not a line). */
+static int restore_raw(tui_tty_raw **raw, int rc, int *e) {
+    if (tui_tty_raw_restore(raw) == 0 || rc < 0) return rc;
+    *e = errno;
+    return TUI_READLINE_EOF;
 }
 
 int tui_readline(const char *prompt, char *buf, size_t size, const tui_readline_opts *o) {
@@ -574,7 +590,7 @@ int tui_readline(const char *prompt, char *buf, size_t size, const tui_readline_
     }
     int e = errno;
     tui__write_all(o->out_fd, "\r\n", 2);
-    tui_tty_raw_exit(&raw);
+    rc = restore_raw(&raw, rc, &e);
     if (rc >= 0 && o->history) tui_history_add(o->history, buf);
     if (rc < 0) buf[0] = '\0';
     tui_buf_free(&out);
