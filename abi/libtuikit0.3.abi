@@ -61,6 +61,8 @@ size tui_treerow 16 8
 size tui_treeset 24 8
 size tui_viewdoc 48 8
 size tui_viewdoc_col 16 8
+size tui_viewdoc_mark 24 8
+size tui_viewdoc_more 48 8
 size tui_viewdoc_page 608 8
 size tui_yesno 260 4
 symbol tui_actionmenu_free
@@ -412,10 +414,14 @@ symbol tui_utf8_encode
 symbol tui_utf8_seq_len
 symbol tui_version
 symbol tui_viewdoc_check
+symbol tui_viewdoc_check_abbrev
+symbol tui_viewdoc_check_cell
 symbol tui_viewdoc_free
 symbol tui_viewdoc_handle
+symbol tui_viewdoc_markdown
 symbol tui_viewdoc_open
 symbol tui_viewdoc_render
+symbol tui_viewdoc_set_more
 symbol tui_viewdoc_text
 symbol tui_yesno_format
 symbol tui_yesno_get

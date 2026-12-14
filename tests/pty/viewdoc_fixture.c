@@ -6,11 +6,12 @@
 /*
  * viewdoc-fixture [bad]
  *
- * One view, "Work", registered once (keys, statement, columns).  Row 1 shows
- * the result of tui_viewdoc_check() of its table columns against the
- * description ("check: ok", or the difference; the argument "bad" registers a
- * description that misses a column).  ? opens the help page, d inside it the
- * description; q on the plain screen ends the program.
+ * One view, "Work", registered once (keys, statement, columns and their
+ * optional parts: an expansion, a legend of marks, a detail, a reference).
+ * Row 1 shows the result of tui_viewdoc_check() and _check_abbrev() of its columns
+ * against the description ("check: ok", or the difference; the argument
+ * "bad" registers a description that misses a column).  ? opens the help
+ * page, d inside it the description; q on the plain screen ends the program.
  */
 
 #include "tuikit/tuikit.h"
@@ -25,19 +26,37 @@ static const tui_table_col COLS[] = {
 };
 static const tui_viewdoc_col DOC_COLS[] = {
     { "ITEM", "the ticket or its session" },
-    { "STATE", "what it is doing now" },
+    { "STATE", "What it is doing now. The state is read from the tracker every few seconds, "
+               "so it can lag behind the screen of the agent." },
     { "NOTE", "why it needs you, if it does" },
+};
+static const tui_viewdoc_mark MARKS[] = {
+    { "run", "an agent works on it", TUI_ROLE_OK },
+    { "N", "needs your answer", TUI_ROLE_ERROR },
+};
+static const tui_viewdoc_more MORE[] = {
+    { "Item", NULL, 0, NULL, NULL, NULL },
+    { "State", MARKS, 2, "A ticket that waits for a gate place shows no mark.",
+      "policies/tui-interface-model.md", NULL },
+    { "Note", NULL, 0, NULL, NULL, NULL },
 };
 static const char *const KEYS[] = { "Enter", "open the row", "d", "describe the row" };
 static const char *const COMMON[] = { "?", "this page", "Esc", "back" };
 
+/* The line of row 1: the result of the checks. */
+static void check(const tui_viewdoc *view, char *result, size_t size) {
+    char msg[200];
+    snprintf(result, size, "check: ok");
+    if (tui_viewdoc_check(view, COLS, 3, msg, sizeof msg) != 0 ||
+        tui_viewdoc_check_abbrev(view, MORE, msg, sizeof msg) != 0)
+        snprintf(result, size, "check: %s", msg);
+}
+
 int main(int argc, char **argv) {
     tui_viewdoc view = { "Work", "The tickets in work and what works on them.", DOC_COLS,
                          argc > 1 && !strcmp(argv[1], "bad") ? 2 : 3, KEYS, 2 };
-    char msg[200];
-    char result[260] = "check: ok";
-    if (tui_viewdoc_check(&view, COLS, 3, msg, sizeof msg) != 0)
-        snprintf(result, sizeof result, "check: %s", msg);
+    char result[260];
+    check(&view, result, sizeof result);
     tui_term_opts o;
     tui_term_opts_init(&o);
     tui_term *t = tui_term_open(&o);
@@ -74,6 +93,7 @@ int main(int argc, char **argv) {
             }
         } else if (ev.type == TUI_EV_KEY && TUI_EV_IS_CHAR(&ev, '?')) {
             open = tui_viewdoc_open(&page, &view, COMMON, 2) == 0;
+            tui_viewdoc_set_more(&page, MORE);
         } else if (ev.type == TUI_EV_KEY && TUI_EV_IS_CHAR(&ev, 'q')) {
             quit = 1;
         }

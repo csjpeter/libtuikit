@@ -234,6 +234,87 @@ static void test_marked(void) {
     tui_buf_free(&b);
 }
 
+/* ── definition lists (TUI-169) ──────────────────────────────────────── */
+
+static const char *DL =
+    "Intro.\n\n"
+    "CTR\n"
+    ": **C**ode and **T**est **R**eview\n"
+    ": The review of one project when the machine is idle and nothing else waits for it.\n"
+    ": `\xE2\x9C\x93` reviewed\n"
+    ": `wait` waits for a gate place, which can take a long while on a busy machine\n"
+    ": More words on a line\n"
+    "  that goes on indented.\n"
+    ": `See tui_viewdoc_open(3)`\n"
+    "\n"
+    "A-very-long-term\n"
+    ": short\n"
+    "Term without text\n"
+    ": \n"
+    "T\n"
+    ": \n"
+    "Next\n"
+    ": one\n";
+
+static void test_definitions_wide(void) {
+    ASSERT_EQ_STR(plain(DL, 80),
+        "Intro.\n"
+        "\n"
+        "CTR           Code and Test Review\n"
+        "              The review of one project when the machine is idle and nothing\n"
+        "              else waits for it.\n"
+        "              \xE2\x9C\x93     reviewed\n"
+        "              wait  waits for a gate place, which can take a long while on a\n"
+        "                    busy machine\n"
+        "              More words on a line that goes on indented.\n"
+        "              See tui_viewdoc_open(3)\n"
+        "\n"
+        "A-very-long-term\n"
+        "    short\n"
+        "\n"
+        "Term without text\n"
+        "\n"
+        "T\n"
+        "\n"
+        "Next          one",
+        "wide: the term in bold beside, every wrapped line at the definition column");
+}
+
+static void test_definitions_narrow(void) {
+    ASSERT_EQ_STR(plain(DL, 60),
+        "Intro.\n"
+        "\n"
+        "CTR\n"
+        "    Code and Test Review\n"
+        "    The review of one project when the machine is idle and\n"
+        "    nothing else waits for it.\n"
+        "    \xE2\x9C\x93     reviewed\n"
+        "    wait  waits for a gate place, which can take a long\n"
+        "          while on a busy machine\n"
+        "    More words on a line that goes on indented.\n"
+        "    See tui_viewdoc_open(3)\n"
+        "\n"
+        "A-very-long-term\n"
+        "    short\n"
+        "\n"
+        "Term without text\n"
+        "\n"
+        "T\n"
+        "\n"
+        "Next\n"
+        "    one",
+        "narrow: the term alone, every line indented by 4");
+    ASSERT_EQ_STR(plain("A: b\n\n: not a definition\n\nx \\: y", 40),
+                  "A: b\n\n: not a definition\n\nx : y", "a ': ' line with no term before is text");
+    ASSERT_EQ_STR(plain("- item\n\nT\n: d\n\n# H", 80), " \xE2\x80\xA2 item\n\nT             d\n\nH\n=",
+                  "between other blocks");
+    tui_buf b;
+    tui_buf_init(&b);
+    ASSERT_EQ_INT(tui_md_render_marked("T\n: `N` new\n", 80, &b), 0, "marked");
+    ASSERT_EQ_STR(b.data, "\x01T\x04             \x03N\x04  new", "the term bold, the mark a code span");
+    tui_buf_free(&b);
+}
+
 /* ── the view ────────────────────────────────────────────────────────── */
 
 typedef struct fx {
@@ -509,6 +590,8 @@ static const TestCase tests[] = {
     TEST_CASE(test_tables),
     TEST_CASE(test_narrow_and_wide),
     TEST_CASE(test_marked),
+    TEST_CASE(test_definitions_wide),
+    TEST_CASE(test_definitions_narrow),
     TEST_CASE(test_view_draws_styles),
     TEST_CASE(test_view_plain_fallback),
     TEST_CASE(test_view_base_style),

@@ -26,6 +26,14 @@ calls and writes no box around
 The box has a title, the document, and a footer of keys (a
 .BR tui_statusline_init (3)
 line with the position).
+The document is laid out as
+.BR tui_mdview_init (3)
+says, definition lists with a hanging indent among it: the term beside its
+definition where the box has room, else the term alone and the definition
+indented by 4.
+The view description of
+.BR tui_viewdoc_open (3)
+is shown in such a box.
 .PP
 .BR tui_mddoc_open ()
 opens a box with the Markdown

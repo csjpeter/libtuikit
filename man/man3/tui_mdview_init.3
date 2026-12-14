@@ -55,7 +55,10 @@ links
 .RB ( [text](url) ,
 shown as
 .RB \(lq "text (url)" \(rq),
-and the backslash escapes.
+definition lists (below),
+and the backslash escapes (a
+.B \e:
+too).
 Control characters in the source, a tab among them, are shown as spaces.
 .SS Reflow
 Text in a ticket is often broken at a fixed width by the author's tool.
@@ -71,6 +74,36 @@ A table is fitted to the width by shortening its widest column with
 The first paragraph of the text is the summary: it is set apart by a blank
 line and drawn in bold.
 A text that starts with another block has none.
+.SS Definition lists
+A line of text followed by lines that start with
+.RB \(lq ":\ " \(rq
+is a term and its definition:
+.PP
+.nf
+.RS
+CTR
+: **C**ode and **T**est **R**eview
+: Whether the review ran.
+: \(gaN\(ga never reviewed
+: \(gawait\(ga waits for a gate place
+.RE
+.fi
+.PP
+Each
+.RB \(lq ":\ " \(rq
+line starts a line of its own in the definition (an indented line goes on
+with the one before), and no line of a definition runs under its term.
+Where the text has 70 columns or more and the term is at most 12 cells wide,
+the term is drawn in bold and the definition beside it, from the column after
+the term column and two blanks, every wrapped line at that column.
+Otherwise the term stands alone on its line, in bold, and every line of the
+definition is indented by 4.
+A line that is a code span and a text is a legend entry: consecutive entries
+are aligned, their marks padded to the widest and their texts wrapped at one
+column.
+A blank line separates the entries; a
+.RB \(lq ":\ " \(rq
+line with no term before it is text.
 .SS The view
 .BR tui_mdview_set_text ()
 replaces the text and scrolls to the top.

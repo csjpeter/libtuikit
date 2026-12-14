@@ -57,7 +57,7 @@ static void put(tui_buf *o, char c) { tui_buf_append(o, &c, 1); }
 static void inline_conv(const char *s, size_t n, tui_buf *o) {
     for (size_t i = 0; i < n; i++) {
         char c = s[i];
-        if (c == '\\' && i + 1 < n && strchr("\\`*_[]()#|>-+.!", s[i + 1])) {
+        if (c == '\\' && i + 1 < n && strchr("\\`*_[]()#|>-+.!:", s[i + 1])) {
             put(o, s[++i]);
             continue;
         }
@@ -348,8 +348,11 @@ typedef struct md_st {
     tui_buf o;               /* the output */
     tui_buf para;            /* the paragraph being read, lines joined by a space */
     tui_buf item;            /* the list item or quote being read */
+    tui_buf dl_term;         /* the term of the definition list entry being read */
+    tui_buf dl_defs;         /* its definition lines, each ended by '\n' */
+    int     dl_open;
     int     width;
-    int     last;            /* kind of the block before: 1 text, 2 list, 3 other */
+    int     last;            /* kind of the block before: 1 text, 2 list, 3 other, 4 entry */
     int     summary_pending;
     int     item_open, item_quote, item_ind;
     char    p1[96], p2[96];
@@ -396,9 +399,220 @@ static void flush_item(md_st *st) {
     st->item_open = 0;
 }
 
+/* ---- definition lists ------------------------------------------------ */
+
+/*
+ * A term line followed by lines that start with ": " (TUI-169).  Wide (the
+ * text at least DL_WIDE columns and the term at most DL_TERM): the term in
+ * bold, padded to the term column, the definition beside it, every wrapped
+ * line at that column.  Otherwise the term alone on its line and every line
+ * of the definition indented by DL_NARROW.  Each ": " line starts a line of
+ * its own at the definition column; one that is a code span and a text
+ * ("`N` new") is a legend entry, and consecutive entries are aligned: the
+ * marks padded to the widest, the texts wrapped at one column.  A blank line
+ * separates the entries.
+ */
+#define DL_WIDE   70
+#define DL_TERM   12
+#define DL_NARROW 4
+
+static const char *cstr(const tui_buf *b) { return b->data ? b->data : ""; }
+
+static void spaces(tui_buf *o, int n) {
+    for (int k = 0; k < n; k++)
+        put(o, ' ');
+}
+
+/* A temporary buffer's allocation failure is the output's. */
+static void absorb(md_st *st, tui_buf *b) {
+    if (b->failed)
+        st->o.failed = 1;
+    tui_buf_free(b);
+}
+
+/* Whether the definition line @p s is a legend entry: the end of its code
+ * span in @p mark_end, where its text starts in @p text. */
+static int legend_entry(const char *s, size_t n, size_t *mark_end, size_t *text) {
+    if (n < 4 || s[0] != '`')
+        return 0;
+    const char *e = memchr(s + 1, '`', n - 1);
+    if (!e || e == s + 1)
+        return 0;
+    size_t k = (size_t)(e - s) + 1;
+    if (k >= n || s[k] != ' ')
+        return 0;
+    while (k < n && s[k] == ' ')
+        k++;
+    if (k >= n)
+        return 0;
+    *mark_end = (size_t)(e - s) + 1;
+    *text = k;
+    return 1;
+}
+
+static int conv_width(const char *s, size_t n) {
+    tui_buf cv;
+    tui_buf_init(&cv);
+    inline_conv(s, n, &cv);
+    int w = vis_width(cstr(&cv), cv.len);
+    tui_buf_free(&cv);
+    return w;
+}
+
+/* The widest mark of the legend entries from @p s on, while they last. */
+static int legend_width(const char *s) {
+    int w = 0;
+    size_t me, tx;
+    for (const char *p = s; *p;) {
+        size_t n = strcspn(p, "\n");
+        if (!legend_entry(p, n, &me, &tx))
+            break;
+        int mw = conv_width(p, me);
+        if (mw > w)
+            w = mw;
+        p += n + (p[n] ? 1 : 0);
+    }
+    return w;
+}
+
+/* Where a definition line goes: @p lead before its first output line (the
+ * term, or the indent), @p col the definition column, @p markw the width of
+ * the marks of its legend. */
+typedef struct dl_place {
+    const char *lead;
+    int         col, markw;
+} dl_place;
+
+static void dl_line(md_st *st, const char *s, size_t n, dl_place at) {
+    const char *lead = at.lead;
+    int col = at.col, markw = at.markw;
+    tui_buf p1, p2, cv;
+    tui_buf_init(&p1);
+    tui_buf_init(&p2);
+    tui_buf_init(&cv);
+    tui_buf_puts(&p1, lead);
+    size_t me, tx;
+    if (legend_entry(s, n, &me, &tx)) {
+        inline_conv(s, me, &p1);
+        spaces(&p1, markw - conv_width(s, me) + 2);
+        spaces(&p2, col + markw + 2);
+        inline_conv(s + tx, n - tx, &cv);
+    } else {
+        spaces(&p2, col);
+        inline_conv(s, n, &cv);
+    }
+    wrap_into(&st->o, cstr(&cv), cv.len, st->width, cstr(&p1), cstr(&p2));
+    absorb(st, &p1);
+    absorb(st, &p2);
+    absorb(st, &cv);
+}
+
+/* The lead of the first line: the bold term padded to the definition
+ * column (wide), or the indent after the term on its own lines. */
+static int dl_lead(md_st *st, tui_buf *lead) {
+    tui_buf term;
+    tui_buf_init(&term);
+    put(&term, TUI_MD_BOLD);
+    inline_conv(cstr(&st->dl_term), st->dl_term.len, &term);
+    put(&term, TUI_MD_OFF);
+    int tw = vis_width(cstr(&term), term.len);
+    int col = DL_NARROW;
+    if (st->width >= DL_WIDE && tw <= DL_TERM) {
+        col = DL_TERM + 2;
+        tui_buf_append(lead, cstr(&term), term.len);
+        spaces(lead, col - tw);
+    } else {
+        wrap_into(&st->o, cstr(&term), term.len, st->width, "", "");
+        spaces(lead, col);
+    }
+    absorb(st, &term);
+    return col;
+}
+
+/* The lines of the entry; the legend entries in a run share one width. */
+static void dl_lines(md_st *st, const char *lead, int col) {
+    tui_buf rest;
+    tui_buf_init(&rest);
+    spaces(&rest, col);
+    int markw = 0, in_legend = 0;
+    size_t me, tx;
+    for (const char *p = cstr(&st->dl_defs); *p;) {
+        size_t n = strcspn(p, "\n");
+        int leg = legend_entry(p, n, &me, &tx);
+        if (leg && !in_legend)
+            markw = legend_width(p);
+        in_legend = leg;
+        dl_line(st, p, n, (dl_place){ p == cstr(&st->dl_defs) ? lead : cstr(&rest), col, markw });
+        p += n + (p[n] ? 1 : 0);
+    }
+    absorb(st, &rest);
+}
+
+static void flush_dl(md_st *st) {
+    if (!st->dl_open)
+        return;
+    st->dl_open = 0;
+    gap(st, 4);
+    tui_buf lead;
+    tui_buf_init(&lead);
+    int col = dl_lead(st, &lead);
+    if (st->dl_defs.len) {
+        dl_lines(st, cstr(&lead), col);
+    } else {                             /* a term without a definition */
+        size_t k = lead.len;
+        while (k > 0 && lead.data[k - 1] == ' ')
+            k--;
+        if (k) {
+            tui_buf_append(&st->o, lead.data, k);
+            put(&st->o, '\n');
+        }
+    }
+    absorb(st, &lead);
+    tui_buf_reset(&st->dl_term);
+    tui_buf_reset(&st->dl_defs);
+}
+
 static void flush_all(md_st *st) {
+    flush_dl(st);
     flush_para(st);
     flush_item(st);
+}
+
+/* A ": " line: the paragraph before it is a term, or it goes on with the
+ * entry open.  0 when it is neither (plain text). */
+static int dl_def(md_st *st, const char *t, size_t tn) {
+    if (!st->dl_open && !st->para.len)
+        return 0;
+    if (st->para.len) {
+        tui_buf term;
+        tui_buf_init(&term);
+        tui_buf_append(&term, st->para.data, st->para.len);
+        tui_buf_reset(&st->para);
+        flush_all(st);
+        st->summary_pending = 0;
+        tui_buf_append(&st->dl_term, cstr(&term), term.len);
+        absorb(st, &term);
+        st->dl_open = 1;
+    }
+    size_t k = 2;
+    while (k < tn && t[k] == ' ')
+        k++;
+    if (k < tn) {
+        tui_buf_append(&st->dl_defs, t + k, tn - k);
+        put(&st->dl_defs, '\n');
+    }
+    return 1;
+}
+
+/* An indented line goes on with the last definition line. */
+static int dl_more(md_st *st, const char *t, size_t tn, size_t ind) {
+    if (!st->dl_open || ind < 2 || !st->dl_defs.len || st->para.len)
+        return 0;
+    st->dl_defs.len--;                   /* its '\n' */
+    put(&st->dl_defs, ' ');
+    tui_buf_append(&st->dl_defs, t, tn);
+    put(&st->dl_defs, '\n');
+    return 1;
 }
 
 /* Starts a block of another kind than text: what is pending is written. */
@@ -469,6 +683,79 @@ static void heading(md_st *st, const char *t, size_t tn, size_t h) {
     tui_buf_free(&cv);
 }
 
+/* The table that starts at *pp: its rows up to the first line that is none. */
+static void table_block(md_st *st, const char **pp) {
+    begin_block(st, 3);
+    const char *p = *pp;
+    const char *ls[TBL_MAX_ROWS];
+    size_t ns[TBL_MAX_ROWS];
+    int nl = 0;
+    while (*p && nl < TBL_MAX_ROWS) {
+        const char *e2 = strchr(p, '\n');
+        size_t n2 = e2 ? (size_t)(e2 - p) : strlen(p);
+        size_t k = 0;
+        while (k < n2 && p[k] == ' ')
+            k++;
+        if (k >= n2 || p[k] != '|')
+            break;
+        ls[nl] = p + k;
+        ns[nl++] = n2 - k;
+        p = e2 ? e2 + 1 : p + n2;
+    }
+    table_out(&st->o, ls, ns, nl, st->width);
+    *pp = p;
+}
+
+/* A block quote line (it starts with '>'); always 1. */
+static int quote_line(md_st *st, const char *t, size_t tn) {
+    size_t k = tn > 1 && t[1] == ' ' ? 2 : 1;
+    if (k >= tn) {                  /* an empty quote line ends the paragraph */
+        flush_item(st);
+    } else if (st->item_open && st->item_quote) {
+        put(&st->item, ' ');        /* soft-wrapped quote: one paragraph */
+        tui_buf_append(&st->item, t + k, tn - k);
+    } else {
+        begin_block(st, 3);
+        snprintf(st->p1, sizeof st->p1, "\xE2\x94\x82 ");
+        snprintf(st->p2, sizeof st->p2, "\xE2\x94\x82 ");
+        tui_buf_append(&st->item, t + k, tn - k);
+        st->item_open = 1;
+        st->item_quote = 1;
+    }
+    return 1;
+}
+
+/* The width of the marker of a numbered item ("12. "), 0 when it is none. */
+static size_t numbered(const char *t, size_t tn) {
+    size_t d = 0;
+    while (d < tn && t[d] >= '0' && t[d] <= '9')
+        d++;
+    return d && d + 1 < tn && t[d] == '.' && t[d + 1] == ' ' ? d + 2 : 0;
+}
+
+/* A bullet or numbered list item; 0 when the line is none. */
+static int list_line(md_st *st, const char *t, size_t tn, size_t ind) {
+    int bullet = (t[0] == '-' || t[0] == '*' || t[0] == '+') && tn > 1 && t[1] == ' ';
+    size_t k = bullet ? 2 : numbered(t, tn);
+    if (!k)
+        return 0;
+    begin_block(st, 2);
+    size_t pad = ind > 40 ? 40 : ind;
+    if (bullet) {
+        snprintf(st->p1, sizeof st->p1, "%*s\xE2\x80\xA2 ", (int)pad + 1, "");
+        snprintf(st->p2, sizeof st->p2, "%*s", (int)pad + 3, "");
+    } else {
+        int d = (int)(k - 2);
+        snprintf(st->p1, sizeof st->p1, "%*s%.*s. ", (int)pad + 1, "", d, t);
+        snprintf(st->p2, sizeof st->p2, "%*s", (int)pad + 1 + d + 2, "");
+    }
+    tui_buf_append(&st->item, t + k, tn - k);
+    st->item_open = 1;
+    st->item_quote = 0;
+    st->item_ind = (int)ind;
+    return 1;
+}
+
 static void block_pass(const char *md, md_st *st) {
     const char *p = md;
     while (*p) {
@@ -507,75 +794,12 @@ static void block_pass(const char *md, md_st *st) {
         }
 
         if (t[0] == '|') {
-            begin_block(st, 3);
-            const char *ls[TBL_MAX_ROWS];
-            size_t ns[TBL_MAX_ROWS];
-            int nl = 0;
-            while (*p && nl < TBL_MAX_ROWS) {
-                const char *e2 = strchr(p, '\n');
-                size_t n2 = e2 ? (size_t)(e2 - p) : strlen(p);
-                size_t k = 0;
-                while (k < n2 && p[k] == ' ')
-                    k++;
-                if (k >= n2 || p[k] != '|')
-                    break;
-                ls[nl] = p + k;
-                ns[nl++] = n2 - k;
-                p = e2 ? e2 + 1 : p + n2;
-            }
-            table_out(&st->o, ls, ns, nl, st->width);
+            table_block(st, &p);
             continue;
         }
-
-        size_t k = 0;
-        int bullet = 0, numbered = 0;
-        if ((t[0] == '-' || t[0] == '*' || t[0] == '+') && tn > 1 && t[1] == ' ') {
-            bullet = 1;
-            k = 2;
-        } else {
-            size_t d = 0;
-            while (d < tn && t[d] >= '0' && t[d] <= '9')
-                d++;
-            if (d && d + 1 < tn && t[d] == '.' && t[d + 1] == ' ') {
-                numbered = 1;
-                k = d + 2;
-            }
-        }
-
-        if (t[0] == '>') {
-            k = tn > 1 && t[1] == ' ' ? 2 : 1;
-            if (k >= tn) {                  /* an empty quote line ends the paragraph */
-                flush_item(st);
-            } else if (st->item_open && st->item_quote) {
-                put(&st->item, ' ');        /* soft-wrapped quote: one paragraph */
-                tui_buf_append(&st->item, t + k, tn - k);
-            } else {
-                begin_block(st, 3);
-                snprintf(st->p1, sizeof st->p1, "\xE2\x94\x82 ");
-                snprintf(st->p2, sizeof st->p2, "\xE2\x94\x82 ");
-                tui_buf_append(&st->item, t + k, tn - k);
-                st->item_open = 1;
-                st->item_quote = 1;
-            }
-            p = next;
-            continue;
-        }
-
-        if (bullet || numbered) {
-            begin_block(st, 2);
-            size_t pad = ind > 40 ? 40 : ind;
-            if (bullet) {
-                snprintf(st->p1, sizeof st->p1, "%*s\xE2\x80\xA2 ", (int)pad + 1, "");
-                snprintf(st->p2, sizeof st->p2, "%*s", (int)pad + 3, "");
-            } else {
-                int d = (int)(k - 2);
-                snprintf(st->p1, sizeof st->p1, "%*s%.*s. ", (int)pad + 1, "", d, t);
-                snprintf(st->p2, sizeof st->p2, "%*s", (int)pad + 1 + d + 2, "");
-            }
-            tui_buf_append(&st->item, t + k, tn - k);
-            st->item_open = 1;
-            st->item_quote = 0;
-            st->item_ind = (int)ind;
+        if ((t[0] == '>' && quote_line(st, t, tn)) ||
+            (t[0] == ':' && tn > 1 && t[1] == ' ' && dl_def(st, t, tn)) ||
+            dl_more(st, t, tn, ind) || list_line(st, t, tn, ind)) {
             p = next;
             continue;
         }
@@ -642,6 +866,29 @@ static void finish(const tui_buf *in, int ansi, tui_buf *out) {
         out->data[out->len] = '\0';
 }
 
+static void st_init(md_st *st, int width) {
+    memset(st, 0, sizeof *st);
+    tui_buf_init(&st->o);
+    tui_buf_init(&st->para);
+    tui_buf_init(&st->item);
+    tui_buf_init(&st->dl_term);
+    tui_buf_init(&st->dl_defs);
+    st->width = width;
+    st->summary_pending = 1;
+}
+
+/* Frees the state; 1 when an allocation of it failed. */
+static int st_free(md_st *st) {
+    int failed = st->o.failed || st->para.failed || st->item.failed || st->dl_term.failed ||
+                 st->dl_defs.failed;
+    tui_buf_free(&st->o);
+    tui_buf_free(&st->para);
+    tui_buf_free(&st->item);
+    tui_buf_free(&st->dl_term);
+    tui_buf_free(&st->dl_defs);
+    return failed;
+}
+
 /* The marked rendering of `md` at `width` into `out`; 0 or -1/ENOMEM. */
 static int render_at(const char *md, int width, tui_buf *out) {
     if (!md || !md[0])
@@ -649,12 +896,7 @@ static int render_at(const char *md, int width, tui_buf *out) {
     /* Controls are shown as spaces (a tab too), so that no byte of the text
      * can be taken for a marker; a CR before LF is dropped. */
     md_st st;
-    memset(&st, 0, sizeof st);
-    tui_buf_init(&st.o);
-    tui_buf_init(&st.para);
-    tui_buf_init(&st.item);
-    st.width = width;
-    st.summary_pending = 1;
+    st_init(&st, width);
     tui_buf clean;
     tui_buf_init(&clean);
     for (const char *q = md; *q; q++) {
@@ -667,11 +909,8 @@ static int render_at(const char *md, int width, tui_buf *out) {
     while (st.o.len && st.o.data[st.o.len - 1] == '\n')
         st.o.len--;
     tui_buf_append(out, st.o.data, st.o.len);
-    int failed = st.o.failed || st.para.failed || st.item.failed || clean.failed ||
-                 out->failed;
-    tui_buf_free(&st.o);
-    tui_buf_free(&st.para);
-    tui_buf_free(&st.item);
+    int failed = clean.failed || out->failed;
+    failed |= st_free(&st);
     tui_buf_free(&clean);
     if (failed) {
         errno = ENOMEM;

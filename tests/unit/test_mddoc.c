@@ -697,6 +697,54 @@ static int tour(void) {
     return 0;
 }
 
+/* ── code spans in a style of their own (TUI-169) ───────────────────── */
+
+static const tui__md_paint PAINT[] = {
+    { "OK", TUI_ROLE_OK, 0 },
+    { "a reference that is long enough to wrap", TUI_ROLE_TEXT, TUI_ATTR_DIM },
+};
+
+static void test_paint(void) {
+    tui_mddoc d;
+    ASSERT_EQ_INT(tui_mddoc_open(&d, "P", "Intro.\n\n`OK` and `KO` and `a reference that is long enough to wrap`"),
+                  0, "open");
+    tui__mddoc_paint(&d, PAINT, 2);
+    Fx f;
+    ASSERT(fx_open(&f, 10, 30) == 0, "fixtures");
+    fx_draw(&f, &d);
+    ASSERT_EQ_STR(body_row(f.s, 3), "OK and KO and a reference that", "the spans");
+    ASSERT_EQ_STR(body_row(f.s, 4), "is long enough to wrap", "the wrapped one");
+    ASSERT_EQ_INT(pty_cell_fg(f.s, 3, 0), PTY_FG_GREEN, "OK in the colour of its role");
+    ASSERT_CELL_ATTR(f.s, 3, 0, PTY_ATTR_BOLD);
+    ASSERT_EQ_INT(pty_cell_fg(f.s, 3, 7), PTY_FG_YELLOW, "another code span as any");
+    ASSERT_CELL_ATTR(f.s, 3, 14, PTY_ATTR_DIM);
+    ASSERT_EQ_INT(pty_cell_fg(f.s, 3, 14), PTY_FG_DEFAULT, "dim, in the text's colour");
+    ASSERT_CELL_ATTR(f.s, 4, 0, PTY_ATTR_DIM);                    /* over the line break */
+    ASSERT_CELL_ATTR(f.s, 4, 21, PTY_ATTR_DIM);
+    /* The plain fallback draws no paint. */
+    tui_mdview_set_plain(tui_mddoc_view(&d), 1);
+    fx_draw(&f, &d);
+    ASSERT_EQ_INT(pty_cell_fg(f.s, 3, 0), PTY_FG_DEFAULT, "plain: the base colour");
+    ASSERT_EQ_INT(pty_cell_attr(f.s, 4, 0) & PTY_ATTR_DIM, 0, "plain: no attribute");
+    tui_mdview_set_plain(tui_mddoc_view(&d), 0);
+    /* An allocation that fails leaves a span as any code span. */
+    for (int skip = 0; skip < 6; skip++) {
+        tui__mddoc_paint(&d, PAINT, 2);
+        fault_arm(F_REALLOC, skip, 1, ENOMEM);
+        fx_draw(&f, &d);
+        fault_reset();
+    }
+    ASSERT(pty_screen_contains(f.s, "OK and KO"), "still drawn");
+    /* No list: nothing painted. */
+    tui__mddoc_paint(&d, NULL, 2);
+    fx_draw(&f, &d);
+    ASSERT_EQ_INT(pty_cell_fg(f.s, 3, 0), PTY_FG_YELLOW, "no paint: a code span");
+    tui__mddoc_paint(&d, PAINT, 0);
+    tui__mddoc_paint(NULL, PAINT, 2);
+    fx_close(&f);
+    tui_mddoc_free(&d);
+}
+
 static void test_failures(void) {
     int failed_open = 0, runs = 0;
     for (fault_fn fn = F_MALLOC; fn <= F_REALLOC; fn++) {
@@ -746,6 +794,7 @@ static const TestCase tests[] = {
     TEST_CASE(test_arguments),
     TEST_CASE(test_special_files_and_paths),
     TEST_CASE(test_link_decision),
+    TEST_CASE(test_paint),
     TEST_CASE(test_failures),
 };
 

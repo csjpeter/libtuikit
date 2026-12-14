@@ -296,7 +296,7 @@ Non-goals:
 | `tuikit/statusline.h` | the one bottom line: hints that fit, position, prompt (message and wait deprecated: they no longer show) | yes | TUI-51, TUI-109 |
 | `tuikit/tabrow.h` | the tab row of a screen with sub-views, the active tab by attribute | yes | TUI-69 |
 | `tuikit/yesno.h` | the inline one-row yes/no question `Text? (y/N)`, answered by one key | yes | TUI-123 |
-| `tuikit/viewdoc.h` | the help page (`?`) and the view description (`d`), registered once per view; the check of a table's columns | yes | TUI-147 |
+| `tuikit/viewdoc.h` | the help page (`?`) and the view description (`d`, Markdown in the document box, TUI-169), registered once per view; the check of a table's columns and of its abbreviations | yes | TUI-147 |
 | `tuikit/menu.h` | the main menu: numbered entries, live counts, the description of the entry under the cursor | yes | TUI-108 |
 | `tuikit/textview.h` | wrapped, scrollable text | yes | M4 |
 | `tuikit/htmlrender.h` | HTML to text with SGR: the subset above, a width, no script, no remote load | yes | TUI-124 |
@@ -895,12 +895,39 @@ widget the program routes events to first.
     titled "NAME help", its first line "Press d: what this view is and what each
     column means.", then "This view" and the keys of the view, then "Every view"
     and the common keys.
-  - *Description*: `d` outside the page's search opens a `tui_dialog_text` titled
-    "NAME view": the statement, a blank line, one line "TITLE  text" per column
-    (titles padded to the widest). Esc, q, Backspace close it and the page with it.
+  - *Description* (TUI-169): `d` outside the page's search opens a `tui_mddoc`
+    box as a dialog titled "NAME view" (search, contents, scroll bar, keys). Its
+    Markdown is `tui_viewdoc_markdown(view, more, out, size)`: the statement,
+    then a definition list entry per column: the title as the term (an empty one:
+    the `kind` of its `tui_viewdoc_more`, else "(untitled)"), then each as a `: `
+    line: the expansion of a short title with the letters it is made of in bold
+    (each letter goes on in the word of the one before or starts a later word;
+    one not found marks none), the first sentence of the text (the summary; it
+    ends at `.`, `!` or `?` before a blank and a capital), one legend entry per
+    mark, the rest of the text with the detail, the reference as a code span.
+    Every registered text is escaped (Markdown characters, the block syntax at a
+    line start). The box draws a mark's code span in the colour of its role and
+    the reference dim (an internal paint list of code span texts,
+    `tui__mddoc_paint`; not in the plain fallback). The text alone (no
+    `tui_viewdoc_more`) gives the same hanging form: no program has to change.
+    Esc, q, Backspace close it and the page with it. `tui_viewdoc_text()` keeps
+    the plain "TITLE  text" form of before.
+  - *Optional parts* (TUI-169): `tui_viewdoc_set_more(page, more)` after
+    `tui_viewdoc_open()`: `more` runs beside `cols`, one `tui_viewdoc_more` (expands, marks
+    and nmarks of `tui_viewdoc_mark` {mark, meaning, role}, detail, ref, kind)
+    per column; the page keeps the pointer in `reserved[0]` and the open
+    description in `reserved[1]` (the sizes of `tui_viewdoc_col`, `tui_viewdoc`
+    and `tui_viewdoc_page` are those of the series: added beside, not into).
   - *Check*: `tui_viewdoc_check(view, cols, ncols, msg, size)` compares the titles of
-    a table (a column without a title is left out) with the registered columns,
-    in order; -1 names the first difference.
+    a table (a column without a title is left out, and so is a registered column
+    without one) with the registered columns, in order; -1 names the first
+    difference. `tui_viewdoc_check_abbrev(view, more, msg, size)` reports a title
+    that is a short form (no small letter, no letter, or a word ending in `.`)
+    without `expands`, and a mark without meaning; `tui_viewdoc_check_cell(col,
+    cell, msg, size)` a word of a cell that is a short form (no small letter, no
+    digit, at most 4 cells) and no mark of the column's legend (`col`, its
+    `tui_viewdoc_more`). The public functions keep to four parameters (a buffer
+    and its size count as one), the measure of `devboard-cli code-quality`.
   - Man page `tui_viewdoc_open(3)`; demo and PTY test: `tests/pty/viewdoc_fixture.c`,
     `tests/pty/test_viewdoc.c`.
 - **`tui_yesno`** (TUI-123) — the inline one-row yes/no question of a program
@@ -1161,7 +1188,7 @@ the parts so that a program cannot invent a binding.
   the end, a long line is split), bullet and numbered lists with nesting by
   indent, block quotes, tables (the widest column is shortened with an
   ellipsis to fit, a span cut inside is closed), links as `text (url)`,
-  backslash escapes. **Reflow:** the lines of one paragraph are joined by a
+  backslash escapes (`\:` too), definition lists (below). **Reflow:** the lines of one paragraph are joined by a
   space and wrapped again to the real width; a line break counts only after
   an empty line, in a list item (each item is one line; an *indented* line
   after it continues the item), in a code block, and after an empty quote
@@ -1182,6 +1209,17 @@ the parts so that a program cannot invent a binding.
   other views. The scroll bar of TUI-110 is drawn while the text is longer
   than the area. Not supported (drawn as text): images, HTML, footnotes,
   reference-style links, setext headings, task lists.
+  **Definition lists (TUI-169):** a line of text followed by lines that start
+  with `: ` is a term and its definition; each `: ` line is a line of its own
+  in the definition (an indented line continues it), and no line of a
+  definition runs under its term. Wide (the text at least 70 columns, the
+  term at most 12 cells): the term in bold, padded to the term column, the
+  definition beside it at column 14, every wrapped line at that column.
+  Narrow (or a longer term): the term alone in bold, every line of the
+  definition indented by 4. A `: ` line that is a code span and a text
+  (``: `N` new``) is a legend entry; consecutive entries are aligned (marks
+  padded to the widest, texts wrapped at one column). A blank line separates
+  the entries; a `: ` line without a term before it is text.
 - **The Markdown document box (TUI-165).** `tui_mddoc` (`tuikit/mddoc.h`) is
   the box around `tui_mdview` that every program would otherwise write
   (devboard's text dialog): a program shows a document in a few calls.

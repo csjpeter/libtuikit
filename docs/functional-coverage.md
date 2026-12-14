@@ -481,6 +481,10 @@ name the ticket that closes the gap; there is none now.
 | `tui_viewdoc_free` | `tests/functional/cap_widgets.c` | `cap_viewdoc` |
 | `tui_viewdoc_text` | `tests/functional/cap_widgets.c` | `cap_viewdoc` |
 | `tui_viewdoc_check` | `tests/functional/cap_widgets.c` | `cap_viewdoc` |
+| `tui_viewdoc_set_more` | `tests/functional/cap_widgets.c` | `cap_viewdoc_more` |
+| `tui_viewdoc_markdown` | `tests/functional/cap_widgets.c` | `cap_viewdoc_more` |
+| `tui_viewdoc_check_abbrev` | `tests/functional/cap_widgets.c` | `cap_viewdoc_more` |
+| `tui_viewdoc_check_cell` | `tests/functional/cap_widgets.c` | `cap_viewdoc_more` |
 
 ## Dialogs
 

@@ -41,6 +41,11 @@ typedef struct mdlink {
     size_t at, end;          /* in the index's plain text; end 0: not found */
 } mdlink;
 
+typedef struct painted {
+    size_t a, b;             /* in the index's plain text */
+    int    which;            /* in the paint list */
+} painted;
+
 typedef struct mdd {
     char          *title;
     int            dialog;
@@ -73,6 +78,11 @@ typedef struct mdd {
     char         **items;
     int            nitems;   /* of the contents, fixed while it is open */
     tui_viewdoc_page help;
+    /* code spans in styles of their own (tui__mddoc_paint) */
+    const tui__md_paint *paint;
+    int            npaint;
+    painted       *spans;
+    int            nspans;
 } mdd;
 
 enum { MODAL_NONE = 0, MODAL_CONTENTS, MODAL_HELP };
@@ -297,6 +307,51 @@ static int index_lines(mdd *m) {
     return m->plain.failed ? -1 : 0;
 }
 
+/* The code span [a, b) of the plain text is painted when its text is one
+ * of the paint list's. */
+static void paint_span(mdd *m, size_t a, size_t b) {
+    for (int i = 0; i < m->npaint; i++) {
+        if (match_flex(m->plain.data + a, m->paint[i].text) != b - a) continue;
+        painted *p = realloc(m->spans, (size_t)(m->nspans + 1) * sizeof *p);
+        if (!p) return;           /* drawn as any code span */
+        m->spans = p;
+        p[m->nspans++] = (painted){ a, b, i };
+        return;
+    }
+}
+
+/* Finds the code spans of the rendering in the plain text; a span that
+ * wrapped goes on over the line break. */
+static void place_paints(mdd *m) {
+    m->nspans = 0;
+    if (!m->npaint || !m->plain.data) return;
+    size_t off = 0, at = 0;
+    int in_code = 0;
+    for (int i = 0; i < m->mv.nlines; i++) {
+        const char *s = m->mv.text.data + m->mv.lines[i].start;
+        for (size_t k = 0; k < m->mv.lines[i].len; k++) {
+            if (s[k] == TUI_MD_CODE) {
+                in_code = 1;
+                at = off;
+            } else if (s[k] == TUI_MD_OFF && in_code) {
+                in_code = 0;
+                if (off > at) paint_span(m, at, off);
+            } else if ((unsigned char)s[k] > 6) {
+                off++;
+            }
+        }
+        off++;                    /* the line break */
+    }
+}
+
+void tui__mddoc_paint(tui_mddoc *d, const tui__md_paint *paint, int n) {
+    mdd *m = M(d);
+    if (!m) return;
+    m->paint = n > 0 ? paint : NULL;
+    m->npaint = paint && n > 0 ? n : 0;
+    m->idx_width = -1;            /* placed again at the next render */
+}
+
 static void build_index(mdd *m) {
     m->idx_gen = m->gen;
     m->idx_width = m->mv.width;
@@ -309,6 +364,7 @@ static void build_index(mdd *m) {
     }
     for (int k = 0; k < m->nh; k++) m->levels[k] = level_of(m, m->heads[k]);
     place_links(m);
+    place_paints(m);
 }
 
 /* ---- slugs, sections ------------------------------------------------- */
@@ -761,11 +817,25 @@ static int apply_pending(mdd *m) {
     return moved;
 }
 
+/* The painted code spans, over the view's drawing. */
+static void paint(const mdd *m, tui_canvas body, tui_style text) {
+    if (m->mv.plain) return;
+    for (int i = 0; i < m->nspans; i++) {
+        const tui__md_paint *p = &m->paint[m->spans[i].which];
+        tui_style rs = tui_scheme_style((tui_role)p->role);
+        tui_style st = text;
+        st.fg = rs.fg;
+        st.attrs = (uint16_t)(rs.attrs | p->attrs);
+        overlay(m, body, (span){ m->spans[i].a, m->spans[i].b }, st);
+    }
+}
+
 static void draw_body(mdd *m, tui_canvas body) {
     tui_style text = tui_scheme_style(TUI_ROLE_TEXT);
     tui_mdview_render(&m->mv, body, text);
     if (m->idx_gen != m->gen || m->idx_width != m->mv.width) build_index(m);
     if (apply_pending(m)) tui_mdview_render(&m->mv, body, text);
+    paint(m, body, text);
     highlight(m, body);
 }
 
@@ -922,6 +992,7 @@ void tui_mddoc_free(tui_mddoc *d) {
     free(m->heads);
     free(m->levels);
     free_links(m);
+    free(m->spans);
     free(m->pending_anchor);
     tui_statusline_free(&m->sl);
     free(m);
