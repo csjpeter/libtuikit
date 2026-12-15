@@ -7,10 +7,19 @@ set -eu
 out=${1:?output directory}
 mkdir -p "$out"
 cc=${CC:-cc}
+flags="-std=gnu11 -D_GNU_SOURCE -g -O1 ${FUZZ_CFLAGS:-} -Iinclude -Isrc -Itests/fuzz"
+defs="-DTUIKIT_VERSION_STRING=\"fuzz\" -DTUIKIT_SCHEME_DIR=\"/nonexistent\""
+# The library is compiled once (a line per file keeps a slow machine from looking idle), each target is linked from it.
+objs=""
+for f in src/*.c; do
+    o="$out/$(basename "$f" .c).o"
+    # shellcheck disable=SC2086
+    $cc $flags $defs -c "$f" -o "$o"
+    objs="$objs $o"
+    echo "compiled $f"
+done
 for t in fuzz_decoder fuzz_md fuzz_html fuzz_sgr fuzz_text; do
     # shellcheck disable=SC2086
-    $cc -std=gnu11 -D_GNU_SOURCE -g -O1 ${FUZZ_CFLAGS:-} -Iinclude -Isrc -Itests/fuzz \
-        -DTUIKIT_VERSION_STRING='"fuzz"' -DTUIKIT_SCHEME_DIR='"/nonexistent"' \
-        tests/fuzz/$t.c src/*.c -o "$out/$t" -lm -lpthread
+    $cc $flags tests/fuzz/$t.c $objs -o "$out/$t" -lm -lpthread
     echo "built $t"
 done
