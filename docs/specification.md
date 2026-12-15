@@ -1551,3 +1551,7 @@ All milestones below are done; `./manage.sh check` passes every gate.
 5. **Name collisions**: the library avoids the names in §3, so projects can
    link it before they migrate. Alternatively the projects rename their own
    `tui_*` symbols when they migrate; that is their owners' call.
+
+## Attack surface and fuzz targets (TUI-170)
+
+`tests/security/surface.conf` declares the attack surface: the library has no listener, so it holds `fuzz-seconds` alone. The parsers of outside input have fuzz targets in `tests/fuzz/` (`fuzz_decoder`, `fuzz_md`, `fuzz_html`, `fuzz_sgr`, `fuzz_text`), built by `tests/fuzz/build OUTDIR`. Gate 1 (`functional.fuzz-replay`) replays `tests/fuzz/seeds/<target>/` and the stored crash inputs of `tests/fuzz/crashes/<target>/` under ASan and UBSan.

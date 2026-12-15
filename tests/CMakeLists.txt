@@ -250,6 +250,7 @@ project_test(functional qa-levels SCRIPT functional/qa_levels.sh ARGS ${CMAKE_SO
 project_test(functional test-base SCRIPT functional/test_base.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR} TIMEOUT 300)
 # The generator of the width table gives the committed src/width_table.c.
 project_test(functional gen-width SCRIPT functional/gen_width.sh ARGS $<TARGET_FILE:gen-width> ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR} TIMEOUT 120)
+project_test(functional fuzz-replay SCRIPT functional/fuzz_replay.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR} TIMEOUT 600)
 
 # --- functional: every capability of the library, through its public API ---
 # docs/functional-coverage.md maps each exported function to one of these;

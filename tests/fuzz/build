@@ -1,0 +1,16 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Peter Csaszar (Császár Péter)
+# Created: 2026-12-15
+# TUI-170: builds every fuzz target into OUTDIR with $CC (the security sweep: afl-cc; the replay of gate 1: cc plus $FUZZ_CFLAGS).  Usage: build OUTDIR
+set -eu
+out=${1:?output directory}
+mkdir -p "$out"
+cc=${CC:-cc}
+for t in fuzz_decoder fuzz_md fuzz_html fuzz_sgr fuzz_text; do
+    # shellcheck disable=SC2086
+    $cc -std=gnu11 -D_GNU_SOURCE -g -O1 ${FUZZ_CFLAGS:-} -Iinclude -Isrc -Itests/fuzz \
+        -DTUIKIT_VERSION_STRING='"fuzz"' -DTUIKIT_SCHEME_DIR='"/nonexistent"' \
+        tests/fuzz/$t.c src/*.c -o "$out/$t" -lm -lpthread
+    echo "built $t"
+done
