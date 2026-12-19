@@ -352,6 +352,13 @@ static PtySession *start_rl(void) {
     return s;
 }
 
+/* The harness prints the result before the next read enters raw mode, and a
+ * line editing key typed in between is taken by the canonical line discipline
+ * (Ctrl-D is lost).  The n-th prompt on the screen says raw mode is back. */
+static void rl_prompt(PtySession *s, int n) {
+    ASSERT_WAIT_COUNT(s, "rl>", n);
+}
+
 static void rl_line(PtySession *s, const char *expect) {
     char want[128];
     snprintf(want, sizeof(want), "ACCEPTED:%s", expect);
@@ -365,21 +372,25 @@ static void test_rl_editing(void) {
     pty_send_str(s, "hello");
     pty_send_key(s, PTY_KEY_ENTER);
     rl_line(s, "hello");
+    rl_prompt(s, 2);
     pty_send_str(s, "helo");
     pty_send_key(s, PTY_KEY_LEFT);
     pty_send_str(s, "l");
     pty_send_key(s, PTY_KEY_ENTER);
     ASSERT_WAIT_COUNT(s, "ACCEPTED:hello", 2);
+    rl_prompt(s, 3);
     pty_send_str(s, "world");
     pty_send_key(s, PTY_KEY_HOME);
     pty_send_str(s, "hello ");
     pty_send_key(s, PTY_KEY_END);
     pty_send_key(s, PTY_KEY_ENTER);
     rl_line(s, "hello world");
+    rl_prompt(s, 4);
     pty_send_str(s, "helpx");
     pty_send_key(s, PTY_KEY_BACK);
     pty_send_key(s, PTY_KEY_ENTER);
     rl_line(s, "help");
+    rl_prompt(s, 5);
     ASSERT_SCREEN_NOT_CONTAINS(s, "ACCEPTED:helpx");
     pty_send_key(s, PTY_KEY_CTRL_D);
     ASSERT_EXIT_STATUS(s, 0, WAIT_MS);
@@ -396,11 +407,13 @@ static void test_rl_kill_keys(void) {
     pty_send(s, "\x0B", 1);                    /* Ctrl-K */
     pty_send_key(s, PTY_KEY_ENTER);
     rl_line(s, "hello");
+    rl_prompt(s, 2);
     pty_send_str(s, "foo bar");
     pty_send(s, "\x17", 1);                    /* Ctrl-W */
     pty_send_key(s, PTY_KEY_ENTER);
     ASSERT_WAIT_COUNT(s, "ACCEPTED:foo", 1);          /* "foo " (a trailing blank) */
     ASSERT_SCREEN_NOT_CONTAINS(s, "ACCEPTED:foo bar");
+    rl_prompt(s, 3);
     pty_send_key(s, PTY_KEY_CTRL_D);
     ASSERT_EXIT_STATUS(s, 0, WAIT_MS);
     pty_close(s);
@@ -412,18 +425,22 @@ static void test_rl_history(void) {
     pty_send_str(s, "first");
     pty_send_key(s, PTY_KEY_ENTER);
     rl_line(s, "first");
+    rl_prompt(s, 2);
     pty_send_key(s, PTY_KEY_UP);
     pty_send_key(s, PTY_KEY_ENTER);
     ASSERT_WAIT_COUNT(s, "ACCEPTED:first", 2);
+    rl_prompt(s, 3);
     /* Up then Down brings back the line being edited. */
     pty_send_str(s, "alpha");
     pty_send_key(s, PTY_KEY_UP);
     pty_send_key(s, PTY_KEY_DOWN);
     pty_send_key(s, PTY_KEY_ENTER);
     rl_line(s, "alpha");
+    rl_prompt(s, 4);
     pty_send_str(s, "beta");
     pty_send_key(s, PTY_KEY_ENTER);
     rl_line(s, "beta");
+    rl_prompt(s, 5);
     pty_send_key(s, PTY_KEY_CTRL_D);
     ASSERT_EXIT_STATUS(s, 0, WAIT_MS);
     pty_close(s);
