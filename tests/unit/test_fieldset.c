@@ -622,6 +622,128 @@ static void test_dialog_form(void) {
     tui_fieldset_free(&fs);
 }
 
+/* ── TUI-177: the optional [ OK ] [ Cancel ] row ───────────────────────── */
+
+static int validate_name(void *user, const tui_fieldset *f, char *err, size_t errsz) {
+    (void)user;
+    if (f->fields[0].edit.buf[0]) return -1;
+    snprintf(err, errsz, "Name is empty");
+    return 0;
+}
+
+static void test_dialog_form_buttons(void) {
+    char name[32], url[32];
+    tui_field fields[2];
+    tui_field_text(&fields[0], "Name:", name, sizeof name, "");
+    tui_field_text(&fields[1], "URL:", url, sizeof url, "");
+    tui_fieldset fs;
+    tui_fieldset_init(&fs, fields, 2);
+    fs.validate = validate_name;
+    tui_dialog_form d;
+    ASSERT_EQ_INT(tui_dialog_form_init(&d, "New", NULL, &fs), 0, "create");
+
+    /* Off by default: Enter submits as before. */
+    ASSERT_EQ_INT(tui_dialog_form_buttons(NULL, 1, NULL, NULL), -1, "no dialog");
+    ASSERT_EQ_INT(fsend(&d, "x\r"), TUI_DIALOG_OK, "without the row Enter submits");
+    fs.state = TUI_DIALOG_OPEN;
+    tui_field_text(&fields[0], "Name:", name, sizeof name, "");
+    tui_fieldset_init(&fs, fields, 2);
+    fs.validate = validate_name;
+
+    ASSERT_EQ_INT(tui_dialog_form_buttons(&d, 1, "Schedule", NULL), 0, "row on");
+    tui_screen *scr = tui_screen_new(14, 80);
+    PtySession *s = pty_open(80, 14);
+    tui_buf out;
+    tui_buf_init(&out);
+    tui_canvas_clear(tui_canvas_of(scr), TUI_STYLE_DEFAULT);
+    tui_dialog_form_render(&d, tui_canvas_of(scr));
+    tui_screen_render(scr, &out);
+    pty_feed(s, out.data, out.len);
+    int r, c, r2, c2;
+    ASSERT_EQ_INT(find_text(s, 14, 80, "[ Schedule ]", &r, &c), 0, "the OK button with its label");
+    ASSERT_EQ_INT(find_text(s, 14, 80, "[ Cancel ]", &r2, &c2), 0, "the Cancel button");
+    ASSERT(r == r2 && c2 > c, "both on one row, OK first");
+    ASSERT(pty_screen_contains(s, "Enter select"), "the hint changes with the row");
+    tui_buf_free(&out);
+    tui_screen_free(scr);
+    pty_close(s);
+
+    /* Enter on a field never closes: it moves on, after the last to OK. */
+    ASSERT_EQ_INT(fsend(&d, "\r"), TUI_DIALOG_OPEN, "Enter on a field does not close");
+    ASSERT_EQ_INT(fs.focus, 1, "Enter on a text field moves on");
+    ASSERT_EQ_INT(fsend(&d, "\r"), TUI_DIALOG_OPEN, "Enter on the last field does not close");
+    /* Now on OK: the name is empty, so validate refuses. */
+    ASSERT_EQ_INT(fsend(&d, "\r"), TUI_DIALOG_OPEN, "OK with a failing validate stays open");
+    ASSERT_EQ_STR(fs.error, "Name is empty", "the reason");
+    ASSERT_EQ_INT(fs.focus, 0, "the focus goes to the refused field");
+    /* Tab order: field 0, field 1, OK, Cancel, field 0. */
+    fsend(&d, "acme\t\t");
+    ASSERT_EQ_STR(name, "acme", "typed");
+    ASSERT_EQ_INT(fsend(&d, "\t"), TUI_DIALOG_OPEN, "Tab to Cancel");
+    ASSERT_EQ_INT(fsend(&d, "\t"), TUI_DIALOG_OPEN, "Tab around to the first field");
+    ASSERT_EQ_INT(fs.focus, 0, "back on the first field");
+    ASSERT_EQ_INT(fsend(&d, "\x1b[Z"), TUI_DIALOG_OPEN, "Shift-Tab from the first field");
+    ASSERT_EQ_INT(fsend(&d, "\x1b[C"), TUI_DIALOG_OPEN, "Right on Cancel moves to OK");
+    ASSERT_EQ_INT(fsend(&d, "\x1b[D"), TUI_DIALOG_OPEN, "Left moves to Cancel");
+    ASSERT_EQ_INT(fsend(&d, "\x1b[Z"), TUI_DIALOG_OPEN, "Shift-Tab to OK");
+    ASSERT_EQ_INT(fsend(&d, "\x1b[Z"), TUI_DIALOG_OPEN, "Shift-Tab to the last field");
+    ASSERT_EQ_INT(fs.focus, 1, "on the last field");
+    fsend(&d, "\t");                                    /* OK */
+    ASSERT_EQ_INT(fsend(&d, " "), TUI_DIALOG_OK, "Space on OK with a passing validate submits");
+
+    /* Cancel by Enter, by Space and by Esc. */
+    fs.state = TUI_DIALOG_OPEN;
+    fsend(&d, "\t\t");                                  /* field 1 -> ... */
+    tui_fieldset_focus(&fs, 1);
+    fsend(&d, "\t\t");                                  /* OK, Cancel */
+    ASSERT_EQ_INT(fsend(&d, "\r"), TUI_DIALOG_CANCELLED, "Enter on Cancel cancels");
+    fs.state = TUI_DIALOG_OPEN;
+    fsend(&d, "\t\t");
+    ASSERT_EQ_INT(fsend(&d, "\x1b"), TUI_DIALOG_CANCELLED, "Esc on a button cancels");
+    fs.state = TUI_DIALOG_OPEN;
+    ASSERT_EQ_INT(fsend(&d, "\x1b"), TUI_DIALOG_CANCELLED, "Esc cancels");
+
+    /* Off again: Enter submits. */
+    fs.state = TUI_DIALOG_OPEN;
+    ASSERT_EQ_INT(tui_dialog_form_buttons(&d, 0, NULL, NULL), 0, "row off");
+    ASSERT_EQ_INT(fsend(&d, "\r"), TUI_DIALOG_OK, "Enter submits again");
+    tui_dialog_form_free(&d);
+    tui_fieldset_free(&fs);
+}
+
+static void test_dialog_form_buttons_list(void) {
+    char to[64], sub[16];
+    tui_field fields[2];
+    tui_field_text(&fields[0], "To:", to, sizeof to, "");
+    fields[0].complete = complete_contacts;
+    tui_field_text(&fields[1], "Subject:", sub, sizeof sub, "");
+    tui_fieldset fs;
+    tui_fieldset_init(&fs, fields, 2);
+    tui_dialog_form d;
+    ASSERT_EQ_INT(tui_dialog_form_init(&d, "Mail", "my hint", &fs), 0, "create");
+    ASSERT_EQ_INT(tui_dialog_form_buttons(&d, 1, "A", "B"), 0, "row on");
+    ASSERT_EQ_STR(d.hint, "my hint", "a given hint stays");
+    fsend(&d, "al");
+    ASSERT(fs.ncand > 0, "typing opens the list");
+    ASSERT_EQ_INT(fsend(&d, "\x1b[B\r"), TUI_DIALOG_OPEN, "Enter takes a chosen candidate");
+    ASSERT_EQ_STR(to, "alice@example.com", "the candidate");
+    ASSERT_EQ_INT(fs.focus, 0, "and stays in the field");
+    fsend(&d, "\x7f");
+    ASSERT(fs.ncand > 0, "list open");
+    ASSERT_EQ_INT(fsend(&d, "\r"), TUI_DIALOG_OPEN, "Enter with none chosen closes it and moves on");
+    ASSERT_EQ_INT(fs.ncand, 0, "closed");
+    ASSERT_EQ_INT(fs.focus, 1, "moved on");
+    fsend(&d, "\x1b[A");
+    ASSERT_EQ_INT(fs.focus, 0, "Up goes back");
+    tui_fieldset_update_completion(&fs);
+    ASSERT_EQ_INT(fsend(&d, "\x1b[Z"), TUI_DIALOG_OPEN, "Shift-Tab with the list open stays in the field");
+    fs.ncand = 0;
+    ASSERT_EQ_INT(fsend(&d, "\r"), TUI_DIALOG_OPEN, "Enter on a completing field opens its list");
+    ASSERT(fs.ncand > 0 || fs.focus == 1, "list opened or moved on");
+    tui_dialog_form_free(&d);
+    tui_fieldset_free(&fs);
+}
+
 /* A validator keeps the dialog open and shows its reason inside the frame;
  * a custom hint replaces the default; a completing field gets room for its drop-down. */
 static void test_dialog_form_validation_and_sizes(void) {
@@ -686,6 +808,8 @@ static void test_dialog_form_validation_and_sizes(void) {
 
 static const TestCase tests[] = {
     TEST_CASE(test_dialog_form),
+    TEST_CASE(test_dialog_form_buttons),
+    TEST_CASE(test_dialog_form_buttons_list),
     TEST_CASE(test_dialog_form_validation_and_sizes),
     TEST_CASE(test_layout_and_focus),
     TEST_CASE(test_completion),

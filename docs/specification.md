@@ -56,7 +56,11 @@ Added after the first implementation (2026-10-03):
   box sized to the fields (widest label, widest value, title, hint, the
   drop-down's rows when a field completes, one row for the error).  Enter
   submits through the form's `validate`, Esc cancels; the outcome is
-  `form->state`.  `tui_dialog_password()` (`tuikit/dialog.h`, kind
+  `form->state`.  `tui_dialog_form_buttons()` (TUI-177) turns on an optional
+  `[ OK ] [ Cancel ]` row (labels settable): Tab runs through the fields and
+  the buttons, Enter or Space on a button presses it, Enter on a field never
+  closes (a completing field opens its list, else the focus moves on); off by
+  default.  `tui_dialog_password()` (`tuikit/dialog.h`, kind
   `TUI_DIALOG_PASSWORD`) is `tui_dialog_prompt()` with the text drawn as one
   `*` per character; the text is never shown.  Roles: as `tui_dialog` (frame,
   text) and `tui_fieldset`.

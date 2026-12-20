@@ -835,6 +835,21 @@ static void cap_fieldset(void) {
     CHECK_INT(tui_dialog_form_handle(&df, &ev), TUI_DIALOG_OK, "form dialog: Enter submits");
     tui_dialog_form_free(&df);
     tui_fieldset_free(&fs);
+
+    /* The optional button row (TUI-177). */
+    tui_fieldset_init(&fs, ff, 2);
+    CHECK_INT(tui_dialog_form_init(&df, "New client", NULL, &fs), 0, "form dialog 2");
+    CHECK_INT(tui_dialog_form_buttons(&df, 1, "Schedule", "Cancel"), 0, "form dialog buttons");
+    s = tui_screen_new(12, 80);
+    tui_dialog_form_render(&df, tui_canvas_of(s));
+    txt = cap_screen_text(s, NULL);
+    CHECK_HAS(txt, "[ Schedule ]", "form dialog OK button");
+    CHECK_HAS(txt, "[ Cancel ]", "form dialog Cancel button");
+    free(txt);
+    ev = cap_ev("\r");
+    CHECK_INT(tui_dialog_form_handle(&df, &ev), TUI_DIALOG_OPEN, "form dialog: Enter on a field stays open");
+    tui_dialog_form_free(&df);
+    tui_fieldset_free(&fs);
     tui_screen_free(s);
 }
 

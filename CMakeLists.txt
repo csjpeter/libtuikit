@@ -4,7 +4,7 @@
 # The build, test, install and package definition of libtuikit.
 
 cmake_minimum_required(VERSION 3.20)
-project(libtuikit VERSION 0.3.5 LANGUAGES C)
+project(libtuikit VERSION 0.3.6 LANGUAGES C)
 
 # ---------------------------------------------------------------------------
 # Version
@@ -420,7 +420,7 @@ set(TUIKIT_MAN3_ALIASES
     tui_field_choice:tui_fieldset_init tui_fieldset_focus:tui_fieldset_init
     tui_fieldset_set_error:tui_fieldset_init tui_fieldset_update_completion:tui_fieldset_init
     tui_fieldset_handle:tui_fieldset_init tui_fieldset_render:tui_fieldset_init
-    tui_dialog_form_free:tui_dialog_form_init tui_dialog_form_handle:tui_dialog_form_init
+    tui_dialog_form_free:tui_dialog_form_init tui_dialog_form_buttons:tui_dialog_form_init tui_dialog_form_handle:tui_dialog_form_init
     tui_dialog_form_render:tui_dialog_form_init tui_dialog_password:tui_dialog_message
     tui_settingdialog_free:tui_settingdialog_init tui_settingdialog_handle:tui_settingdialog_init
     tui_settingdialog_render:tui_settingdialog_init

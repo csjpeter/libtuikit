@@ -109,6 +109,7 @@ symbol tui_decoder_pending
 symbol tui_decoder_timeout
 symbol tui_dialog_checklist
 symbol tui_dialog_confirm
+symbol tui_dialog_form_buttons
 symbol tui_dialog_form_free
 symbol tui_dialog_form_handle
 symbol tui_dialog_form_init

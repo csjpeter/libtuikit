@@ -319,6 +319,18 @@ static void test_dialog_and_decoder_failures(void) {
         ASSERT_EQ_INT(errno, ENOMEM, "errno");
         fault_reset();
     }
+    ASSERT_EQ_INT(tui_dialog_form_init(&df, "t", NULL, &fs), 0, "form dialog");
+    for (int skip = 0; skip < 2; skip++) {
+        fault_arm(F_MALLOC, skip, 1, ENOMEM);
+        errno = 0;
+        ASSERT_EQ_INT(tui_dialog_form_buttons(&df, 1, "a", "b"), -1, "form buttons: allocation failure");
+        ASSERT_EQ_INT(errno, ENOMEM, "errno");
+        fault_reset();
+    }
+    fault_arm(F_MALLOC, 2, 1, ENOMEM);                  /* the new hint: the old one stays */
+    ASSERT_EQ_INT(tui_dialog_form_buttons(&df, 1, "a", "b"), 0, "form buttons: the hint copy fails");
+    fault_reset();
+    tui_dialog_form_free(&df);
     tui_fieldset_free(&fs);
 
     tui_decoder dec;
