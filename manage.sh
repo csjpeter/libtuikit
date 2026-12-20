@@ -48,7 +48,7 @@ MAINLINE_REFS="${MAINLINE_REFS:-origin/main main}"
 #   bundled  the submodule deps/libptytest, pinned to a release tag, built
 #            with the tests and linked statically (the default: this is an
 #            open-source project, and a stranger needs nothing of ours)
-#   system   the installed libptytest-dev package, linked dynamically
+#   system   the installed libptytest0.1-dev package, linked dynamically
 #   auto     the package when it is installed, else the submodule
 WORKSPACE_LIBS="${WORKSPACE_LIBS:-bundled}"
 case "$WORKSPACE_LIBS" in
@@ -99,7 +99,7 @@ check-deep is QA 2 (policies/testing-model.md, "QA levels").
 
 libptytest, the test instrument, comes as the submodule deps/libptytest
 (WORKSPACE_LIBS=bundled, the default; deps and the test builds initialise it
-and check that its pin is a release tag) or as the installed libptytest-dev
+and check that its pin is a release tag) or as the installed libptytest0.1-dev
 (WORKSPACE_LIBS=system); WORKSPACE_LIBS=auto takes the package when present.
 
 Every test step (test, pty, functional, and the suites of valgrind and coverage) runs
@@ -128,7 +128,7 @@ USAGE
 # ---------------------------------------------------------------------------
 
 # libptytest, the PTY test instrument, is not in these lists: in the bundled
-# way it is the submodule, and in the system way libptytest-dev comes from the
+# way it is the submodule, and in the system way libptytest0.1-dev comes from the
 # workspace's own apt repository (added below).
 APT_DEPS="build-essential cmake pkg-config git valgrind lcov lintian dpkg-dev
           rpm file locales groff"
@@ -138,7 +138,7 @@ DNF_DEPS="gcc make cmake pkgconf-pkg-config git valgrind lcov rpm-build
 # libs_mode: the way libptytest is found, "auto" resolved: bundled or system.
 libs_mode() {
     if [ "$WORKSPACE_LIBS" = auto ]; then
-        if pkg-config --exists libptytest; then echo system; else echo bundled; fi
+        if pkg-config --exists ptytest-0.1; then echo system; else echo bundled; fi
     else
         echo "$WORKSPACE_LIBS"
     fi
@@ -151,8 +151,8 @@ ensure_libs() {
     local mode sub="$SCRIPT_DIR/deps/libptytest" status tag
     mode="$(libs_mode)"
     if [ "$mode" = system ]; then
-        if ! pkg-config --exists libptytest; then
-            echo "libptytest: WORKSPACE_LIBS=system, but libptytest-dev is not installed." >&2
+        if ! pkg-config --exists ptytest-0.1; then
+            echo "libptytest: WORKSPACE_LIBS=system, but libptytest0.1-dev is not installed." >&2
             echo "  Install it (./manage.sh deps with WORKSPACE_LIBS=system)," >&2
             echo "  or use the bundled submodule: WORKSPACE_LIBS=bundled." >&2
             return 1
@@ -170,7 +170,7 @@ ensure_libs() {
             echo "libptytest: initialising the submodule deps/libptytest"
             git -C "$SCRIPT_DIR" submodule update --init --recursive -- deps/libptytest || {
                 echo "libptytest: git submodule update failed (no network? no .gitmodules entry?)." >&2
-                echo "  Use WORKSPACE_LIBS=system with libptytest-dev installed instead." >&2
+                echo "  Use WORKSPACE_LIBS=system with libptytest0.1-dev installed instead." >&2
                 return 1
             }
             ;;
@@ -195,8 +195,8 @@ test_base() {
 install_deps() {
     local apt_deps="$APT_DEPS" dnf_deps="$DNF_DEPS"
     if [ "$(libs_mode)" = system ]; then
-        apt_deps="$apt_deps libptytest-dev"
-        dnf_deps="$dnf_deps libptytest-devel"
+        apt_deps="$apt_deps libptytest0.1-dev"
+        dnf_deps="$dnf_deps libptytest0.1-devel"
     fi
     if command -v apt-get >/dev/null; then
         # shellcheck disable=SC2086
@@ -1083,17 +1083,17 @@ run_consumer() {
         cmake --build "$BUILD_DIR_CONSUMER/ptytest" --parallel "$JOBS"
         DESTDIR="$ptyroot" cmake --install "$BUILD_DIR_CONSUMER/ptytest"
         local pty_pc pty_lib
-        pty_pc="$(dirname "$(find "$ptyroot" -name libptytest.pc | head -n 1)")"
+        pty_pc="$(dirname "$(find "$ptyroot" -name ptytest-0.1.pc | head -n 1)")"
         pty_lib="$(dirname "$(find "$ptyroot" -name 'libptytest.so.*' -type f | head -n 1)")"
         pt_cflags="$(PKG_CONFIG_SYSROOT_DIR="$ptyroot" PKG_CONFIG_LIBDIR="$pty_pc" \
-                     pkg-config --cflags libptytest)"
+                     pkg-config --cflags ptytest-0.1)"
         pt_libs="$(PKG_CONFIG_SYSROOT_DIR="$ptyroot" PKG_CONFIG_LIBDIR="$pty_pc" \
-                   pkg-config --libs libptytest)"
+                   pkg-config --libs ptytest-0.1)"
         pt_ld=":$pty_lib"
         pt_prefix=";$ptyroot/usr"
     else
-        pt_cflags="$(pkg-config --cflags libptytest)"
-        pt_libs="$(pkg-config --libs libptytest)"
+        pt_cflags="$(pkg-config --cflags ptytest-0.1)"
+        pt_libs="$(pkg-config --libs ptytest-0.1)"
     fi
 
     echo "=== pkg-config ==="

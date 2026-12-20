@@ -9,7 +9,7 @@
 # submodule, and fails naming both ways when neither is there; the build
 # initialises the submodule itself and checks that its pin is a release tag.
 #
-# Runs on copies of the source tree.  The system way needs libptytest-dev on
+# Runs on copies of the source tree.  The system way needs libptytest0.1-dev on
 # this machine; where it is not installed that is said, not skipped silently.
 #
 # Usage: workspace_libs.sh <source dir> <scratch dir>
@@ -71,7 +71,7 @@ rc=0; configure "$FIX/without" "$FIX/a1" "$FIX/a1.log" -DWORKSPACE_LIBS=auto \
     -DCMAKE_DISABLE_FIND_PACKAGE_ptytest=ON || rc=$?
 [ "$rc" -ne 0 ] && pass "refuses" || fail "configure exits 0 with neither way"
 expect "names the bundled way" "$FIX/a1.log" "bundled: the submodule deps/libptytest is missing"
-expect "names the system way" "$FIX/a1.log" "system:  the libptytest-dev package is not installed"
+expect "names the system way" "$FIX/a1.log" "system:  the libptytest0.1-dev package is not installed"
 
 echo "--- auto, the submodule only"
 rc=0; configure "$FIX/with" "$FIX/a2" "$FIX/a2.log" -DWORKSPACE_LIBS=auto \
@@ -85,7 +85,7 @@ rc=0; configure "$FIX/with" "$FIX/v1" "$FIX/v1.log" -DWORKSPACE_LIBS=sideways ||
 expect "says what the values are" "$FIX/v1.log" "bundled, system or auto"
 
 echo "--- the system way"
-if pkg-config --exists libptytest; then
+if pkg-config --exists ptytest-0.1; then
     rc=0; configure "$FIX/without" "$FIX/s1" "$FIX/s1.log" -DWORKSPACE_LIBS=system || rc=$?
     [ "$rc" -eq 0 ] && pass "configures with the package, no submodule" || fail "configure exits $rc"
     expect "the package, shared" "$FIX/s1.log" "libptytest: system package"
@@ -98,7 +98,7 @@ if pkg-config --exists libptytest; then
     [ "$rc" -eq 0 ] && pass "auto configures with the package alone" || fail "configure exits $rc"
     expect "auto takes the package" "$FIX/a3.log" "libptytest: system package"
 else
-    echo "  NOTICE: the system way is not exercised here: libptytest-dev is not installed"
+    echo "  NOTICE: the system way is not exercised here: libptytest0.1-dev is not installed"
 fi
 
 echo "--- manage.sh: the value, and the submodule pin"

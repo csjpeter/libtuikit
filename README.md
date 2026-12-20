@@ -147,7 +147,7 @@ open-source project of the workspace):
 | `WORKSPACE_LIBS` | libptytest comes from |
 |---|---|
 | `bundled` (default) | the submodule `deps/libptytest`, pinned to a release tag and linked statically: `git clone --recursive`, then `./manage.sh test`; the build initialises the submodule itself |
-| `system` | the installed `libptytest-dev` package, linked dynamically |
+| `system` | the installed `libptytest0.1-dev` package, linked dynamically |
 | `auto` | the package when it is installed, else the submodule |
 
 ```sh
