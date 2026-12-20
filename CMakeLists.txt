@@ -118,6 +118,7 @@ set(TUIKIT_SOURCES
     src/decoder.c
     src/dialog.c
     src/fieldset.c
+    src/formdialog.c
     src/settingdialog.c
     src/filechooser.c
     src/header.c

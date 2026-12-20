@@ -172,4 +172,10 @@ void tui__mddoc_paint(struct tui_mddoc *d, const tui__md_paint *paint, int n);
 int tui__scheme_load_in(const char *user_dir, const char *etc_dir, const char *share_dir,
                         const char *name, tui_scheme *sc, tui_scheme_report *rep);
 
+/* The form's Enter (through its validate), and a copy of a string with spare
+ * bytes in front; the form dialog (src/formdialog.c) uses both. */
+#include "tuikit/fieldset.h"
+tui_dialog_state tui__fieldset_submit(tui_fieldset *f);
+char *tui__dup_str_at(size_t hdr, const char *s);
+
 #endif /* LIBTUIKIT_INTERNAL_H */
