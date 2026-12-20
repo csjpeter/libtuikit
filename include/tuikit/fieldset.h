@@ -156,6 +156,10 @@ TUI_API int tui_fieldset_render(tui_fieldset *f, tui_canvas c);
  *         none is given. */
 #define TUI_DIALOG_FORM_HINT " Tab next  Enter OK  Esc cancel "
 
+/** @brief The hint a form dialog writes when its button row is on and no
+ *         hint was given. */
+#define TUI_DIALOG_FORM_BUTTONS_HINT " Tab next  Enter select  Esc cancel "
+
 /**
  * @brief A tui_fieldset in a centred, framed box: the title in the top
  *        border, the fields sized to the box, a key hint in the bottom
@@ -177,6 +181,20 @@ typedef struct tui_dialog_form {
  */
 TUI_API int tui_dialog_form_init(tui_dialog_form *d, const char *title, const char *hint,
                                  tui_fieldset *form);
+
+/**
+ * @brief Turns the button row [ OK ] [ Cancel ] under the fields on
+ *        (@p on non-zero) or off; off is the default.  @p ok and @p cancel
+ *        are the labels (NULL: "OK", "Cancel"; copied).  With the row on,
+ *        Tab goes through the fields and then the two buttons, Enter or
+ *        Space on a button presses it (OK submits through the form's
+ *        @c validate), Enter on a field never closes the form (it opens a
+ *        completion list, else moves on) and Esc still cancels.  The hint
+ *        becomes TUI_DIALOG_FORM_BUTTONS_HINT when it was the default.
+ *        Returns 0, or -1 with errno (EINVAL, ENOMEM).
+ */
+TUI_API int tui_dialog_form_buttons(tui_dialog_form *d, int on, const char *ok,
+                                    const char *cancel);
 
 /** @brief Frees the dialog's copies (not the form). */
 TUI_API void tui_dialog_form_free(tui_dialog_form *d);

@@ -257,6 +257,29 @@ static void test_sgrview_failures(void) {
     tui_sgrview_free(&sv);
 }
 
+/* The form dialog's button row copies its labels, then its hint (TUI-177). */
+static void test_form_buttons_failures(void) {
+    char fbuf[8];
+    tui_field fld;
+    tui_field_text(&fld, "A:", fbuf, sizeof fbuf, "");
+    tui_fieldset fs;
+    tui_fieldset_init(&fs, &fld, 1);
+    tui_dialog_form df;
+    ASSERT_EQ_INT(tui_dialog_form_init(&df, "t", NULL, &fs), 0, "form dialog");
+    for (int skip = 0; skip < 2; skip++) {
+        fault_arm(F_MALLOC, skip, 1, ENOMEM);
+        errno = 0;
+        ASSERT_EQ_INT(tui_dialog_form_buttons(&df, 1, "a", "b"), -1, "form buttons: allocation failure");
+        ASSERT_EQ_INT(errno, ENOMEM, "errno");
+        fault_reset();
+    }
+    fault_arm(F_MALLOC, 2, 1, ENOMEM);                  /* the new hint: the old one stays */
+    ASSERT_EQ_INT(tui_dialog_form_buttons(&df, 1, "a", "b"), 0, "form buttons: the hint copy fails");
+    fault_reset();
+    tui_dialog_form_free(&df);
+    tui_fieldset_free(&fs);
+}
+
 static void test_dialog_and_decoder_failures(void) {
     fault_reset();          /* a failed assertion elsewhere left nothing armed */
     tui_dialog d;
@@ -1045,6 +1068,7 @@ static const TestCase tests[] = {
     TEST_CASE(test_table_marks_failures),
     TEST_CASE(test_table_footer_failure),
     TEST_CASE(test_dialog_and_decoder_failures),
+    TEST_CASE(test_form_buttons_failures),
     TEST_CASE(test_lineedit_failures),
     TEST_CASE(test_lineedit_run_failures),
     TEST_CASE(test_readline_failures),

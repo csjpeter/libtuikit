@@ -3,7 +3,7 @@
 .TH TUI_DIALOG_FORM_INIT 3 2026-11-15 "libtuikit 1.4" "libtuikit Manual"
 .SH NAME
 tui_dialog_form_init, tui_dialog_form_free, tui_dialog_form_handle,
-tui_dialog_form_render \- a form in a modal frame
+tui_dialog_form_buttons, tui_dialog_form_render \- a form in a modal frame
 .SH SYNOPSIS
 .nf
 .B #include <tuikit/fieldset.h>
@@ -12,6 +12,7 @@ tui_dialog_form_render \- a form in a modal frame
 .BI "                          const char *" hint ", tui_fieldset *" form );
 .BI "void tui_dialog_form_free(tui_dialog_form *" d );
 .BI "tui_dialog_state tui_dialog_form_handle(tui_dialog_form *" d ", const tui_event *" ev );
+.BI "int  tui_dialog_form_buttons(tui_dialog_form *" d ", int " on ", const char *" ok ", const char *" cancel );
 .BI "void tui_dialog_form_render(tui_dialog_form *" d ", tui_canvas " c );
 .fi
 .SH DESCRIPTION
@@ -58,6 +59,36 @@ The outcome, too, is
 .B TUI_DIALOG_OK
 or
 .BR TUI_DIALOG_CANCELLED .
+.PP
+.BR tui_dialog_form_buttons ()
+turns an optional button row
+.B [ OK ]  [ Cancel ]
+under the fields on (\fIon\fR non-zero) or off; a form has none until a
+program asks.
+.I ok
+and
+.I cancel
+are the labels (copied; NULL gives "OK" and "Cancel"), e.g. "Schedule" in place of "OK".
+With the row on, Tab moves through the fields and then the two buttons (Shift-Tab
+back), Left and Right move between the buttons, and Enter or Space on
+.B OK
+submits through the form's
+.I validate
+(a refusal shows its reason and puts the focus on the field),
+on
+.B Cancel
+cancels; Esc and Ctrl-C still cancel.
+Enter on a field never closes the form: on a field that completes it opens
+the list (a chosen candidate is taken), on any other field it moves on, after the
+last one to
+.BR OK .
+The default hint becomes
+.B TUI_DIALOG_FORM_BUTTONS_HINT
+(" Tab next  Enter select  Esc cancel ") and the box grows by one row.
+It returns 0, or \-1 with
+.B EINVAL
+or
+.BR ENOMEM .
 .PP
 .BR tui_dialog_form_render ()
 draws the box centred in

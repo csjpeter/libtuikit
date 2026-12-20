@@ -17,7 +17,6 @@ branches	src/decoder.c	tilde_key	20	past the check when the list was made
 branches	src/decoder.c	tui_event_name	17	past the check when the list was made
 branches	src/dialog.c	tui_dialog_handle	72	past the check when the list was made
 branches	src/dialog.c	tui_dialog_render	117	past the check when the list was made
-branches	src/fieldset.c	tui_dialog_form_render	23	past the check when the list was made
 branches	src/fieldset.c	tui_fieldset_handle	40	past the check when the list was made
 branches	src/fieldset.c	tui_fieldset_render	29	past the check when the list was made
 branches	src/filechooser.c	activate	26	past the check when the list was made

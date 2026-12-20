@@ -509,6 +509,7 @@ name the ticket that closes the gap; there is none now.
 
 | Capability | Functional test | Phase |
 |---|---|---|
+| `tui_dialog_form_buttons` | `tests/functional/cap_widgets.c` | `cap_fieldset` |
 | `tui_dialog_form_free` | `tests/functional/cap_widgets.c` | `cap_fieldset` |
 | `tui_dialog_form_handle` | `tests/functional/cap_widgets.c` | `cap_fieldset` |
 | `tui_dialog_form_init` | `tests/functional/cap_widgets.c` | `cap_fieldset` |

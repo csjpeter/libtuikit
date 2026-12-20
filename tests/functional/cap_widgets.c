@@ -838,6 +838,31 @@ static void cap_fieldset(void) {
     tui_screen_free(s);
 }
 
+/* The optional button row of the form dialog (TUI-177). */
+static void cap_form_buttons(void) {
+    char nm[16];
+    static const char *const kinds[] = { "web", "native" };
+    tui_field ff[2];
+    tui_field_text(&ff[0], "Name:", nm, sizeof nm, "");
+    tui_field_choice(&ff[1], "Type:", kinds, 2, 0);
+    tui_fieldset fs;
+    tui_fieldset_init(&fs, ff, 2);
+    tui_dialog_form df;
+    CHECK_INT(tui_dialog_form_init(&df, "New client", NULL, &fs), 0, "form dialog 2");
+    CHECK_INT(tui_dialog_form_buttons(&df, 1, "Schedule", "Cancel"), 0, "form dialog buttons");
+    tui_screen *s = tui_screen_new(12, 80);
+    tui_dialog_form_render(&df, tui_canvas_of(s));
+    char *txt = cap_screen_text(s, NULL);
+    CHECK_HAS(txt, "[|Schedule|]", "form dialog OK button");
+    CHECK_HAS(txt, "[|Cancel|]", "form dialog Cancel button");
+    free(txt);
+    tui_event ev = cap_ev("\r");
+    CHECK_INT(tui_dialog_form_handle(&df, &ev), TUI_DIALOG_OPEN, "form dialog: Enter on a field stays open");
+    tui_dialog_form_free(&df);
+    tui_fieldset_free(&fs);
+    tui_screen_free(s);
+}
+
 /* ---- actions: the key table, the action menu, the help ---------------- */
 
 static void cap_actions(void) {
@@ -1084,6 +1109,7 @@ int main(void) {
     cap_menu();
     cap_dialog();
     cap_fieldset();
+    cap_form_buttons();
     cap_settingdialog();
     cap_filechooser();
     cap_actions();
