@@ -211,7 +211,7 @@ if(TUIKIT_BUILD_TESTS)
     # ways of policies/dependencies-model.md, chosen by WORKSPACE_LIBS:
     #   bundled  the submodule deps/libptytest, pinned to a release tag,
     #            built here and linked statically
-    #   system   the installed libptytest-dev package, linked dynamically
+    #   system   the installed libptytest0.1-dev package, linked dynamically
     #   auto     the package when it is installed, else the submodule
     set(WORKSPACE_LIBS "bundled" CACHE STRING
         "How libptytest is found for the tests: bundled, system or auto")
@@ -232,7 +232,7 @@ if(TUIKIT_BUILD_TESTS)
                 "libptytest is needed for the tests and found in neither way:\n"
                 "  bundled: the submodule deps/libptytest is missing; run "
                 "./manage.sh deps (git submodule update --init --recursive)\n"
-                "  system:  the libptytest-dev package is not installed\n"
+                "  system:  the libptytest0.1-dev package is not installed\n"
                 "Choose with -DWORKSPACE_LIBS=bundled|system.")
         endif()
     endif()
@@ -242,7 +242,7 @@ if(TUIKIT_BUILD_TESTS)
                 "WORKSPACE_LIBS=bundled, but the submodule deps/libptytest "
                 "is missing: run ./manage.sh deps (git submodule update "
                 "--init --recursive), or use -DWORKSPACE_LIBS=system with "
-                "libptytest-dev installed.")
+                "libptytest0.1-dev installed.")
         endif()
         # Only the library is built from the submodule: its CMake returns
         # early when it is not the top level.
