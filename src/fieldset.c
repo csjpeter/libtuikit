@@ -160,7 +160,7 @@ static void move_focus(tui_fieldset *f, int dir) {
     tui_fieldset_focus(f, (f->focus + dir + f->nfields) % f->nfields);
 }
 
-tui_dialog_state tui__fieldset_submit(tui_fieldset *f) {
+int tui__fieldset_submit(tui_fieldset *f) {
     if (f->validate) {
         char err[sizeof(f->error)];
         err[0] = '\0';
@@ -212,7 +212,7 @@ tui_dialog_state tui_fieldset_handle(tui_fieldset *f, const tui_event *ev) {
         f->state = TUI_DIALOG_CANCELLED;
         return f->state;
     }
-    if (key && ev->key == TUI_KEY_ENTER) return tui__fieldset_submit(f);
+    if (key && ev->key == TUI_KEY_ENTER) return (tui_dialog_state)tui__fieldset_submit(f);
     if ((plain && (ev->key == TUI_KEY_TAB || ev->key == TUI_KEY_DOWN))) {
         move_focus(f, +1);
         return f->state;

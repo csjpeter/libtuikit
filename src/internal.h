@@ -174,8 +174,8 @@ int tui__scheme_load_in(const char *user_dir, const char *etc_dir, const char *s
 
 /* The form's Enter (through its validate), and a copy of a string with spare
  * bytes in front; the form dialog (src/formdialog.c) uses both. */
-#include "tuikit/fieldset.h"
-tui_dialog_state tui__fieldset_submit(tui_fieldset *f);
+struct tui_fieldset;
+int tui__fieldset_submit(struct tui_fieldset *f);   /* returns the form's state */
 char *tui__dup_str_at(size_t hdr, const char *s);
 
 #endif /* LIBTUIKIT_INTERNAL_H */
