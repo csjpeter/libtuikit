@@ -835,7 +835,6 @@ static void cap_fieldset(void) {
     CHECK_INT(tui_dialog_form_handle(&df, &ev), TUI_DIALOG_OK, "form dialog: Enter submits");
     tui_dialog_form_free(&df);
     tui_fieldset_free(&fs);
-
     tui_screen_free(s);
 }
 

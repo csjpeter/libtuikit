@@ -66,11 +66,13 @@ int tui_dialog_form_buttons(tui_dialog_form *d, int on, const char *ok, const ch
         errno = EINVAL;
         return -1;
     }
-    char *o = ok ? tui__dup_str_at(0, ok) : NULL;
-    char *c = cancel ? tui__dup_str_at(0, cancel) : NULL;
-    if ((ok && !o) || (cancel && !c)) {
+    char *o = NULL, *c = NULL;
+    if (ok && !(o = tui__dup_str_at(0, ok))) {
+        errno = ENOMEM;
+        return -1;
+    }
+    if (cancel && !(c = tui__dup_str_at(0, cancel))) {
         free(o);
-        free(c);
         errno = ENOMEM;
         return -1;
     }
@@ -256,9 +258,9 @@ static void draw_inside(tui_dialog_form *d, const form_priv *p, tui_canvas inner
 }
 
 void tui_dialog_form_render(tui_dialog_form *d, tui_canvas c) {
-    if (!d || !d->form || !c.screen) return;
+    const form_priv *p = d ? priv_of(d) : NULL;
+    if (!p || !d->form || !c.screen) return;
     tui_fieldset *f = d->form;
-    const form_priv *p = priv_of(d);
     int avail_w = tui_canvas_cols(c) - 2, avail_h = tui_canvas_rows(c) - 2;
 
     int label_w, value_w, comp;
