@@ -12,7 +12,9 @@
 
 
 
-set(TUIKIT_TEST_TIMEOUT 180)
+# Recognises a hang only, above the hang limit of one test (TEST_HANG_S), which
+# names what it waited for.
+set(TUIKIT_TEST_TIMEOUT 600)
 
 # A command every test is run under, e.g. Valgrind (see manage.sh valgrind).
 set(TUIKIT_TEST_WRAPPER "" CACHE STRING "Command prefix for every test")
@@ -131,13 +133,23 @@ add_executable(compat-harness pty/compat_harness.c)
 target_compile_options(compat-harness PRIVATE -Wall -Wextra)
 target_link_libraries(compat-harness PRIVATE tuikit::tuikit)
 
+# A suite of a rule about time replaces the library's time check with a mock
+# (policies/test-strategies-model.md, pattern 5).
+function(project_test_mocks_time _name)
+    target_sources(${_name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/common/timecheck_mock.c")
+    target_include_directories(${_name} PRIVATE "${CMAKE_SOURCE_DIR}/src")
+    target_link_options(${_name} PRIVATE "LINKER:--wrap=tui__deadline" "LINKER:--wrap=tui__wait_ms")
+endfunction()
+
 # --- unit: every module in-process; tui_term and tui_tty over openpty() ----
 # Linked statically: a unit test may reach the library's internal headers.
 project_test(unit test-buf       SOURCES unit/test_buf.c)
 project_test(unit test-text      SOURCES unit/test_text.c)
 project_test(unit test-decoder   SOURCES unit/test_decoder.c)
 project_test(unit test-tty       SOURCES unit/test_tty.c)
+project_test_mocks_time(test-tty)
 project_test(unit test-term      SOURCES unit/test_term.c)
+project_test_mocks_time(test-term)
 project_test(unit test-screen    SOURCES unit/test_screen.c)
 project_test(unit test-widgets   SOURCES unit/test_widgets.c)
 project_test(unit test-scrollbar SOURCES unit/test_scrollbar.c)
@@ -153,6 +165,7 @@ project_test(unit test-tabrow    SOURCES unit/test_tabrow.c)
 project_test(unit test-yesno     SOURCES unit/test_yesno.c)
 project_test(unit test-header    SOURCES unit/test_header.c)
 project_test(unit test-lineedit  SOURCES unit/test_lineedit.c)
+project_test_mocks_time(test-lineedit)
 project_test(unit test-cmdline   SOURCES unit/test_cmdline.c)
 project_test(unit test-mdview   SOURCES unit/test_mdview.c)
 project_test(unit test-htmlrender SOURCES unit/test_htmlrender.c)
@@ -170,24 +183,24 @@ project_test(unit test-compat    SOURCES unit/test_compat.c)
 project_test(unit test-faults    SOURCES unit/test_faults.c)
 # API conformance: a man page per exported function, clean man pages, no
 # reserved names in the headers.
-project_test(unit check-api      SCRIPT unit/check_api.sh ARGS $<TARGET_FILE:tuikit> ${CMAKE_BINARY_DIR}/man ${CMAKE_SOURCE_DIR}/include TIMEOUT 120)
+project_test(unit check-api      SCRIPT unit/check_api.sh ARGS $<TARGET_FILE:tuikit> ${CMAKE_BINARY_DIR}/man ${CMAKE_SOURCE_DIR}/include)
 # The ABI of this SOVERSION does not change (abi/libtuikit<N>.abi).
 add_executable(abi-sizes unit/abi_sizes.c)
 target_link_libraries(abi-sizes PRIVATE tuikit::tuikit)
-project_test(unit check-abi      SCRIPT unit/check_abi.sh ARGS $<TARGET_FILE:tuikit> $<TARGET_FILE:abi-sizes> ${CMAKE_SOURCE_DIR}/abi TIMEOUT 60)
+project_test(unit check-abi      SCRIPT unit/check_abi.sh ARGS $<TARGET_FILE:tuikit> $<TARGET_FILE:abi-sizes> ${CMAKE_SOURCE_DIR}/abi)
 # Every capability has a row in docs/functional-coverage.md and a test that calls it.
-project_test(unit check-coverage-map SCRIPT unit/check_coverage_map.sh ARGS $<TARGET_FILE:tuikit> ${CMAKE_SOURCE_DIR} TIMEOUT 60)
-project_test(unit check-license  SCRIPT unit/check_license.sh ARGS ${CMAKE_SOURCE_DIR} TIMEOUT 60)
-project_test(unit check-headers  SCRIPT unit/check_headers.sh ARGS ${CMAKE_SOURCE_DIR} TIMEOUT 60)
+project_test(unit check-coverage-map SCRIPT unit/check_coverage_map.sh ARGS $<TARGET_FILE:tuikit> ${CMAKE_SOURCE_DIR})
+project_test(unit check-license  SCRIPT unit/check_license.sh ARGS ${CMAKE_SOURCE_DIR})
+project_test(unit check-headers  SCRIPT unit/check_headers.sh ARGS ${CMAKE_SOURCE_DIR})
 # No widget names a colour: they take the roles of the scheme (TUI-65).
-project_test(unit check-roles    SCRIPT unit/check_roles.sh ARGS ${CMAKE_SOURCE_DIR} TIMEOUT 60)
-project_test(unit check-version  SCRIPT unit/check_version.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR} TIMEOUT 60)
-project_test(unit check-platform  SCRIPT unit/check_platform.sh ARGS ${CMAKE_SOURCE_DIR} TIMEOUT 60)
-project_test(unit check-private-names SCRIPT unit/check_private_names.sh ARGS ${CMAKE_SOURCE_DIR} TIMEOUT 60)
+project_test(unit check-roles    SCRIPT unit/check_roles.sh ARGS ${CMAKE_SOURCE_DIR})
+project_test(unit check-version  SCRIPT unit/check_version.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR})
+project_test(unit check-platform  SCRIPT unit/check_platform.sh ARGS ${CMAKE_SOURCE_DIR})
+project_test(unit check-private-names SCRIPT unit/check_private_names.sh ARGS ${CMAKE_SOURCE_DIR})
 # The wait helper is the only place of the tests that sleeps.
-project_test(unit check-waits    SCRIPT unit/check_waits.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR} TIMEOUT 60)
+project_test(unit check-waits    SCRIPT unit/check_waits.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR})
 # Every declared test is in bin/, and nothing else is.
-project_test(unit check-tests    SCRIPT unit/check_tests.sh ARGS ${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt ${TUIKIT_TEST_BIN_ROOT} TIMEOUT 60)
+project_test(unit check-tests    SCRIPT unit/check_tests.sh ARGS ${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt ${TUIKIT_TEST_BIN_ROOT})
 
 target_compile_definitions(test-buf PRIVATE TUIKIT_EXPECTED_VERSION="${TUIKIT_VERSION}")
 
@@ -244,13 +257,13 @@ project_test(functional package-output SCRIPT functional/package_output.sh ARGS 
 project_test(functional package-refused SCRIPT functional/package_output.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR} refused TIMEOUT 900)
 project_test(functional package-tag SCRIPT functional/package_output.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR} tag TIMEOUT 900)
 project_test(functional workspace-libs SCRIPT functional/workspace_libs.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR} TIMEOUT 900)
-project_test(functional timing SCRIPT functional/timing.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR} TIMEOUT 300)
-project_test(functional result SCRIPT functional/result.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR} TIMEOUT 300)
-project_test(functional qa-levels SCRIPT functional/qa_levels.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR} TIMEOUT 300)
-project_test(functional test-base SCRIPT functional/test_base.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR} TIMEOUT 300)
+project_test(functional timing SCRIPT functional/timing.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR})
+project_test(functional result SCRIPT functional/result.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR})
+project_test(functional qa-levels SCRIPT functional/qa_levels.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR})
+project_test(functional test-base SCRIPT functional/test_base.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR})
 # The generator of the width table gives the committed src/width_table.c.
-project_test(functional gen-width SCRIPT functional/gen_width.sh ARGS $<TARGET_FILE:gen-width> ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR} TIMEOUT 120)
-project_test(functional fuzz-replay SCRIPT functional/fuzz_replay.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR} TIMEOUT 600)
+project_test(functional gen-width SCRIPT functional/gen_width.sh ARGS $<TARGET_FILE:gen-width> ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR})
+project_test(functional fuzz-replay SCRIPT functional/fuzz_replay.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR})
 
 # --- functional: every capability of the library, through its public API ---
 # docs/functional-coverage.md maps each exported function to one of these;

@@ -8,7 +8,7 @@
 
 /*
  * Only the edge modules include this header: src/tty.c, src/term.c,
- * src/lineedit.c, src/buf.c, src/readfile.c, src/env.c, src/fcdisk.c,
+ * src/lineedit.c, src/timecheck.c, src/buf.c, src/readfile.c, src/env.c, src/fcdisk.c,
  * src/screen.c for the defaults of a new screen, and the two users of a
  * file, src/mddoc.c and src/scheme.c.  A module that renders or decides
  * includes src/internal.h alone, so a call to the clock, a descriptor or
@@ -41,6 +41,15 @@ int tui__write_all(int fd, const void *p, size_t n);
 
 /* Milliseconds of a monotonic clock. */
 int64_t tui__now_ms(void);
+
+/* When a wait of @p timeout_ms started now ends, on the clock of
+ * tui__now_ms(); -1 (no end) for a negative @p timeout_ms. */
+int64_t tui__deadline(int64_t timeout_ms);
+
+/* tui__esc_wait() at this moment: the one question a waiting loop asks the
+ * clock.  tui__wait_ms(-1, 0, deadline) is 0 when @p deadline has passed
+ * (src/timecheck.c). */
+int tui__wait_ms(int64_t pending_since, int delay_ms, int64_t deadline);
 
 /* The whole file @p path appended to @p out, when it holds at most @p max
  * bytes.  0, or -1 with errno (EFBIG over @p max, ENOMEM, or what open(2)

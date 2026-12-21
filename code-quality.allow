@@ -36,7 +36,7 @@ branches	src/htmlrender.c	table_out	40	past the check when the list was made
 branches	src/htmlrender.c	wrap	25	past the check when the list was made
 branches	src/lineedit.c	read_event	23	past the check when the list was made
 branches	src/lineedit.c	tui_lineedit_handle	56	past the check when the list was made
-branches	src/lineedit.c	tui_readline	23	past the check when the list was made
+branches	src/lineedit.c	tui_readline	22	past the check when the list was made
 branches	src/mdview.c	block_pass	26	past the check when the list was made
 branches	src/mdview.c	finish	17	past the check when the list was made
 branches	src/mdview.c	inline_conv	41	past the check when the list was made
@@ -57,7 +57,7 @@ branches	src/table.c	tui_table_handle	16	past the check when the list was made
 branches	src/table.c	tui_table_widths	48	past the check when the list was made
 branches	src/tabrow.c	layout	23	past the check when the list was made
 branches	src/term.c	tui_term_open	16	past the check when the list was made
-branches	src/term.c	tui_term_wait	34	past the check when the list was made
+branches	src/term.c	tui_term_wait	33	past the check when the list was made
 branches	src/text.c	tui_utf8_decode	19	past the check when the list was made
 branches	src/textedit.c	tui_textedit_handle	31	past the check when the list was made
 branches	src/textview.c	tui_textview_render	19	past the check when the list was made
@@ -255,7 +255,7 @@ lines	tests/pty/test_demo.c	test_reader_list_and_body	103	past the check when th
 lines	tests/unit/test_actions.c	test_help_shows_the_description	102	past the check when the list was made
 lines	tests/unit/test_dialog.c	test_help	127	past the check when the list was made
 lines	tests/unit/test_faults.c	test_term_runtime_failures	85	past the check when the list was made
-lines	tests/unit/test_faults.c	test_tty_failures	140	past the check when the list was made
+lines	tests/unit/test_faults.c	test_tty_failures	136	past the check when the list was made
 lines	tests/unit/test_table.c	test_table_navigation_skips_sections	104	past the check when the list was made
 lines	tests/unit/test_table.c	test_table_types_scroll_sideways	110	past the check when the list was made
 lines	tests/unit/test_textedit.c	test_soft_wrap	93	past the check when the list was made

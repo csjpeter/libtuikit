@@ -182,11 +182,11 @@ static void cap_event_name(void) {
 }
 
 int main(void) {
-    cap_version();
-    cap_buf();
-    cap_utf8();
-    cap_width();
-    cap_decoder();
-    cap_event_name();
+    CAP_RUN(cap_version);
+    CAP_RUN(cap_buf);
+    CAP_RUN(cap_utf8);
+    CAP_RUN(cap_width);
+    CAP_RUN(cap_decoder);
+    CAP_RUN(cap_event_name);
     return cap_finish("cap-text");
 }

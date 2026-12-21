@@ -46,7 +46,7 @@ static void check_leave(const char *key, const char *shell_note, const char *sta
     PtySession *s = start_fixture(40, 6);
     ASSERT(s != NULL, "start the fixture under sh");
     const char *const ready[] = { "READY 6x40", "key: none", "", "", "", "bottom", NULL };
-    ASSERT_WAIT_SCREEN(s, ready, 5000);
+    ASSERT_WAIT_SCREEN(s, ready, TEST_NO_LIMIT);
     pty_send_str(s, key);
     /* Killed by a signal, the shell says so on a line of its own. */
     const char *const after_note[] = {
@@ -56,8 +56,8 @@ static void check_leave(const char *key, const char *shell_note, const char *sta
         "echo icanon isig ixon", status_line,
         "echo icanon isig ixon", "END", "", "", NULL };
     const char *const *after = shell_note ? after_note : after_plain;
-    ASSERT_WAIT_SCREEN(s, after, 5000);
-    ASSERT_EXIT_STATUS(s, 0, 3000);
+    ASSERT_WAIT_SCREEN(s, after, TEST_NO_LIMIT);
+    ASSERT_EXIT_STATUS(s, 0, TEST_NO_LIMIT);
     pty_close(s);
 }
 
@@ -69,7 +69,7 @@ static void test_sighup_restores(void)    { check_leave("h", "Hangup", "status=1
 static void test_keys_through_the_terminal(void) {
     PtySession *s = start_fixture(40, 6);
     ASSERT(s != NULL, "start");
-    ASSERT_WAIT_FOR(s, "READY 6x40", 5000);
+    ASSERT_WAIT_FOR(s, "READY 6x40", TEST_NO_LIMIT);
     static const struct { PtyKey key; const char *name; } keys[] = {
         { PTY_KEY_UP, "key: Up" },
         { PTY_KEY_PGDN, "key: PgDn" },
@@ -83,53 +83,53 @@ static void test_keys_through_the_terminal(void) {
     for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
         pty_send_key(s, keys[i].key);
         const char *const row[] = { keys[i].name, NULL };
-        ASSERT_WAIT_REGION(s, PTY_REGION(1, 0, 1, 40), row, 3000);
+        ASSERT_WAIT_REGION(s, PTY_REGION(1, 0, 1, 40), row, TEST_NO_LIMIT);
     }
     pty_send_str(s, "\xC5\x91");
     const char *const accented[] = { "READY 6x40", "key: \xC5\x91", "", "", "", "bottom", NULL };
-    ASSERT_WAIT_SCREEN(s, accented, 3000);
+    ASSERT_WAIT_SCREEN(s, accented, TEST_NO_LIMIT);
     pty_send_str(s, "q");
-    ASSERT_WAIT_FOR(s, "END", 5000);
-    ASSERT_EXIT_STATUS(s, 0, 3000);
+    ASSERT_WAIT_FOR(s, "END", TEST_NO_LIMIT);
+    ASSERT_EXIT_STATUS(s, 0, TEST_NO_LIMIT);
     pty_close(s);
 }
 
 static void test_resize_redraws(void) {
     PtySession *s = start_fixture(40, 6);
     ASSERT(s != NULL, "start");
-    ASSERT_WAIT_FOR(s, "READY 6x40", 5000);
+    ASSERT_WAIT_FOR(s, "READY 6x40", TEST_NO_LIMIT);
     ASSERT_EQ_INT(pty_resize(s, 30, 8), 0, "resize the terminal");
     const char *const bigger[] = { "READY 8x30", "key: none", "", "", "", "", "", "bottom", NULL };
-    ASSERT_WAIT_SCREEN(s, bigger, 5000);
+    ASSERT_WAIT_SCREEN(s, bigger, TEST_NO_LIMIT);
     static const PtyStyleKey legend[] = {
         { '.', PTY_ATTR_NONE, 0, 0 }, { 'R', PTY_ATTR_REVERSE, 0, 0 }, { 0, 0, 0, 0 } };
     const char *const bottom[] = { "RRRRRR........................", NULL };
     ASSERT_REGION_STYLE(s, PTY_REGION(7, 0, 1, 30), bottom, legend);
     ASSERT_EQ_INT(pty_resize(s, 20, 4), 0, "resize smaller");
     const char *const smaller[] = { "READY 4x20", "key: none", "", "bottom", NULL };
-    ASSERT_WAIT_SCREEN(s, smaller, 5000);
+    ASSERT_WAIT_SCREEN(s, smaller, TEST_NO_LIMIT);
     pty_send_str(s, "q");
-    ASSERT_WAIT_FOR(s, "END", 5000);
+    ASSERT_WAIT_FOR(s, "END", TEST_NO_LIMIT);
     pty_close(s);
 }
 
 static void test_suspend_and_resume(void) {
     PtySession *s = start_fixture(40, 6);
     ASSERT(s != NULL, "start");
-    ASSERT_WAIT_FOR(s, "READY 6x40", 5000);
+    ASSERT_WAIT_FOR(s, "READY 6x40", TEST_NO_LIMIT);
     pty_send_str(s, "x");
-    ASSERT_WAIT_FOR(s, "key: x", 3000);
+    ASSERT_WAIT_FOR(s, "key: x", TEST_NO_LIMIT);
     pty_send_str(s, "s");
     /* The normal screen is back, with the shell's first line on it, and
      * the terminal is in canonical mode: Enter ends the fixture's read. */
     const char *const suspended[] = {
         "echo icanon isig ixon", "SUSPENDED, press Enter", "", "", "", "", NULL };
-    ASSERT_WAIT_SCREEN(s, suspended, 3000);
+    ASSERT_WAIT_SCREEN(s, suspended, TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_ENTER);
     const char *const resumed[] = { "READY 6x40", "key: x", "", "", "", "bottom", NULL };
-    ASSERT_WAIT_SCREEN(s, resumed, 3000);
+    ASSERT_WAIT_SCREEN(s, resumed, TEST_NO_LIMIT);
     pty_send_str(s, "q");
-    ASSERT_WAIT_FOR(s, "END", 5000);
+    ASSERT_WAIT_FOR(s, "END", TEST_NO_LIMIT);
     pty_close(s);
 }
 
@@ -144,5 +144,5 @@ static const TestCase tests[] = {
 };
 
 int main(int argc, char **argv) {
-    return RUN_SUITE("pty", tests, 40, 120);
+    return RUN_SUITE("pty", tests, 40);
 }

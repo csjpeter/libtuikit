@@ -463,5 +463,5 @@ static const TestCase tests[] = {
 };
 
 int main(int argc, char **argv) {
-    return RUN_SUITE("statusline", tests, 140, 60);
+    return RUN_SUITE("statusline", tests, 140);
 }

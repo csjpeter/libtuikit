@@ -62,12 +62,12 @@ static const char *const g_list[] = {
     NULL };
 
 #define WAIT_LIST(s) do { \
-    ASSERT_WAIT_SCREEN(s, g_list, 5000); \
+    ASSERT_WAIT_SCREEN(s, g_list, TEST_NO_LIMIT); \
 } while (0)
 
 #define WAIT_DONE(s, what) do { \
     const char *const _d[] = { what, NULL }; \
-    ASSERT_WAIT_REGION(s, PTY_REGION(1, 0, 1, (int)sizeof(what) - 1), _d, 3000); \
+    ASSERT_WAIT_REGION(s, PTY_REGION(1, 0, 1, (int)sizeof(what) - 1), _d, TEST_NO_LIMIT); \
 } while (0)
 
 #define NOT_DONE(s) do { \
@@ -114,7 +114,7 @@ static void test_menu_lists_actions_and_cancels(void) {
     ASSERT(s != NULL, "start");
     WAIT_LIST(s);
     pty_send_str(s, "-");
-    ASSERT_WAIT_SCREEN(s, g_menu, 3000);
+    ASSERT_WAIT_SCREEN(s, g_menu, TEST_NO_LIMIT);
     const char *const row4[] = { "A.MBMBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB.A", NULL };
     ASSERT_REGION_STYLE(s, PTY_REGION(7, 2, 1, 46), row4, g_legend);
     const char *const row5[] = { "A...A........................................A", NULL };
@@ -124,9 +124,9 @@ static void test_menu_lists_actions_and_cancels(void) {
     WAIT_LIST(s);
     /* Keys the menu does not know change nothing. */
     pty_send_str(s, "-");
-    ASSERT_WAIT_SCREEN(s, g_menu, 3000);
+    ASSERT_WAIT_SCREEN(s, g_menu, TEST_NO_LIMIT);
     pty_send_str(s, "xZ");
-    ASSERT_WAIT_SCREEN(s, g_menu, 3000);
+    ASSERT_WAIT_SCREEN(s, g_menu, TEST_NO_LIMIT);
     pty_send_str(s, "\x1b");
     WAIT_LIST(s);
     pty_close(s);
@@ -139,7 +139,7 @@ static void test_menu_runs_a_routine_action(void) {
     WAIT_LIST(s);
     pty_send_str(s, "-\r");
     WAIT_DONE(s, "done: Star Alpha");
-    ASSERT_WAIT_GONE(s, "Actions", 3000);
+    ASSERT_WAIT_GONE(s, "Actions");
     pty_send_str(s, "j-j\r");                               /* Junk on Bravo */
     WAIT_DONE(s, "done: Junk Bravo");
     pty_send_str(s, "-jjjj\r");                             /* Rotate secret: rare, menu only */
@@ -169,7 +169,7 @@ static void test_menu_serious_action_confirms(void) {
     ASSERT(s != NULL, "start");
     WAIT_LIST(s);
     pty_send_str(s, "-jj\r");                               /* Delete */
-    ASSERT_WAIT_SCREEN(s, g_confirm, 3000);
+    ASSERT_WAIT_SCREEN(s, g_confirm, TEST_NO_LIMIT);
     ASSERT(pty_screen_contains(s, "Delete Alpha? It cannot be undone."), "the target is named");
     ASSERT(pty_screen_contains(s, "[ Yes ]  [ No  ]"), "Yes and No");
     char d[160];
@@ -187,22 +187,22 @@ static void test_menu_serious_action_confirms(void) {
     pty_cell_describe(s, r, c - 8, d, sizeof d);
     ASSERT(strstr(d, "reverse") == NULL, "Yes is not");
     pty_send_str(s, "\r");                                  /* Enter on the default */
-    ASSERT_WAIT_GONE(s, "Delete Alpha?", 3000);
+    ASSERT_WAIT_GONE(s, "Delete Alpha?");
     NOT_DONE(s);
     /* Esc and ctrl-z-free refusals: Esc, n. */
     pty_send_str(s, "-jj\r");
-    ASSERT_WAIT_FOR(s, "Delete Alpha?", 3000);
+    ASSERT_WAIT_FOR(s, "Delete Alpha?", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_ESC);
-    ASSERT_WAIT_GONE(s, "Delete Alpha?", 3000);
+    ASSERT_WAIT_GONE(s, "Delete Alpha?");
     NOT_DONE(s);
     pty_send_str(s, "-jj\r");
-    ASSERT_WAIT_FOR(s, "Delete Alpha?", 3000);
+    ASSERT_WAIT_FOR(s, "Delete Alpha?", TEST_NO_LIMIT);
     pty_send_str(s, "n");
-    ASSERT_WAIT_GONE(s, "Delete Alpha?", 3000);
+    ASSERT_WAIT_GONE(s, "Delete Alpha?");
     NOT_DONE(s);
     /* Moving to Yes and Enter performs. */
     pty_send_str(s, "-jj\r");
-    ASSERT_WAIT_FOR(s, "Delete Alpha?", 3000);
+    ASSERT_WAIT_FOR(s, "Delete Alpha?", TEST_NO_LIMIT);
     pty_send_str(s, "\t\r");
     WAIT_DONE(s, "done: Delete Alpha");
     pty_close(s);
@@ -214,12 +214,12 @@ static void test_menu_only_serious_action(void) {
     ASSERT(s != NULL, "start");
     WAIT_LIST(s);
     pty_send_str(s, "j-jjj\r");                             /* Restart service on Bravo */
-    ASSERT_WAIT_FOR(s, "Restart the service of Bravo?", 3000);
+    ASSERT_WAIT_FOR(s, "Restart the service of Bravo?", TEST_NO_LIMIT);
     pty_send_str(s, "\r");
-    ASSERT_WAIT_GONE(s, "Restart the service", 3000);
+    ASSERT_WAIT_GONE(s, "Restart the service");
     NOT_DONE(s);
     pty_send_str(s, "-jjj\r");
-    ASSERT_WAIT_FOR(s, "Restart the service of Bravo?", 3000);
+    ASSERT_WAIT_FOR(s, "Restart the service of Bravo?", TEST_NO_LIMIT);
     pty_send_str(s, "y");
     WAIT_DONE(s, "done: Restart service Bravo");
     pty_close(s);
@@ -235,12 +235,12 @@ static void test_direct_keys(void) {
     pty_send_str(s, "j!");
     WAIT_DONE(s, "done: Junk Bravo");
     pty_send_str(s, "d");
-    ASSERT_WAIT_FOR(s, "Delete Bravo? It cannot be undone.", 3000);
+    ASSERT_WAIT_FOR(s, "Delete Bravo? It cannot be undone.", TEST_NO_LIMIT);
     pty_send_str(s, "\r");                                  /* the default is No */
-    ASSERT_WAIT_GONE(s, "Delete Bravo?", 3000);
+    ASSERT_WAIT_GONE(s, "Delete Bravo?");
     WAIT_DONE(s, "done: Junk Bravo");
     pty_send_str(s, "d");
-    ASSERT_WAIT_FOR(s, "Delete Bravo?", 3000);
+    ASSERT_WAIT_FOR(s, "Delete Bravo?", TEST_NO_LIMIT);
     pty_send_str(s, "y");
     WAIT_DONE(s, "done: Delete Bravo");
     pty_close(s);
@@ -257,7 +257,7 @@ static void test_reserved_keys_change_nothing(void) {
     pty_send_str(s, "jk");
     pty_send_str(s, "q");
     pty_send_str(s, "ZRDEXe");
-    ASSERT_WAIT_SCREEN(s, g_list, 3000);
+    ASSERT_WAIT_SCREEN(s, g_list, TEST_NO_LIMIT);
     NOT_DONE(s);
     pty_send_str(s, "r");
     WAIT_DONE(s, "done: reloaded");
@@ -270,22 +270,22 @@ static void test_way_out(void) {
     ASSERT(s != NULL, "start");
     WAIT_LIST(s);
     pty_send_str(s, "\r");
-    ASSERT_WAIT_FOR(s, "Detail of Alpha", 3000);
+    ASSERT_WAIT_FOR(s, "Detail of Alpha", TEST_NO_LIMIT);
     ASSERT(pty_screen_contains(s, "Keys · detail"), "the detail view");
     pty_send_str(s, "q");
     WAIT_LIST(s);
     pty_send_str(s, "q");                                   /* never quits */
     pty_send_key(s, PTY_KEY_BACK);                     /* nor does Backspace */
     pty_send_str(s, "\r");
-    ASSERT_WAIT_FOR(s, "Detail of Alpha", 3000);
+    ASSERT_WAIT_FOR(s, "Detail of Alpha", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_BACK);                     /* Backspace goes back */
     WAIT_LIST(s);
     pty_send_str(s, "\r");
-    ASSERT_WAIT_FOR(s, "Detail of Alpha", 3000);
+    ASSERT_WAIT_FOR(s, "Detail of Alpha", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_ESC);
     WAIT_LIST(s);
     pty_send_key(s, PTY_KEY_ESC);                           /* the top level, nothing open */
-    ASSERT_EXIT_STATUS(s, 0, 3000);
+    ASSERT_EXIT_STATUS(s, 0, TEST_NO_LIMIT);
     pty_close(s);
 
     /* ctrl-c from the detail view, the menu, the confirmation and the help. */
@@ -296,7 +296,7 @@ static void test_way_out(void) {
         WAIT_LIST(s);
         pty_send_str(s, where[i]);
         pty_send_key(s, PTY_KEY_CTRL('c'));
-        ASSERT_EXIT_STATUS(s, 0, 3000);
+        ASSERT_EXIT_STATUS(s, 0, TEST_NO_LIMIT);
         pty_close(s);
     }
     /* Esc closes a menu first; the program is still running. */
@@ -304,12 +304,12 @@ static void test_way_out(void) {
     ASSERT(s != NULL, "start");
     WAIT_LIST(s);
     pty_send_str(s, "-");
-    ASSERT_WAIT_FOR(s, "Actions", 3000);
+    ASSERT_WAIT_FOR(s, "Actions", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_ESC);
     WAIT_LIST(s);
     pty_send_str(s, "j");
     const char *const moved[] = { "  Alpha", "> Bravo", NULL };
-    ASSERT_WAIT_REGION(s, PTY_REGION(3, 0, 2, 7), moved, 3000);
+    ASSERT_WAIT_REGION(s, PTY_REGION(3, 0, 2, 7), moved, TEST_NO_LIMIT);
     pty_close(s);
 }
 
@@ -319,13 +319,13 @@ static void test_other_view_other_actions(void) {
     ASSERT(s != NULL, "start");
     WAIT_LIST(s);
     pty_send_str(s, "\r");
-    ASSERT_WAIT_FOR(s, "Detail of Alpha", 3000);
+    ASSERT_WAIT_FOR(s, "Detail of Alpha", TEST_NO_LIMIT);
     pty_send_str(s, "*!d");
     NOT_DONE(s);
     pty_send_str(s, "+");
     WAIT_DONE(s, "done: Mark read Alpha");
     pty_send_str(s, "-");
-    ASSERT_WAIT_FOR(s, "Actions", 3000);
+    ASSERT_WAIT_FOR(s, "Actions", TEST_NO_LIMIT);
     ASSERT(pty_screen_contains(s, "+  Mark read"), "this view's action, its key beside it");
     ASSERT(pty_screen_contains(s, "Rotate secret"), "a menu-only action");
     ASSERT(!pty_screen_contains(s, "Junk"), "not the list's");
@@ -356,7 +356,7 @@ static void test_colon_is_not_the_menu(void) {
     pty_send_str(s, ":");
     NOT_DONE(s);
     pty_send_str(s, "?");
-    ASSERT_WAIT_FOR(s, "List shortcuts", 3000);
+    ASSERT_WAIT_FOR(s, "List shortcuts", TEST_NO_LIMIT);
     ASSERT(!pty_screen_contains(s, "Actions: keys"), "the menu was not open under the help");
     pty_close(s);
 }
@@ -368,7 +368,7 @@ static void test_help_matches_the_keys(void) {
     ASSERT(s != NULL, "start");
     WAIT_LIST(s);
     pty_send_str(s, "?");
-    ASSERT_WAIT_FOR(s, "List shortcuts", 3000);
+    ASSERT_WAIT_FOR(s, "List shortcuts", TEST_NO_LIMIT);
     static const char *const rows[][2] = {
         { "?", "Help" }, { "-", "Action menu" }, { "Esc, q, Backspace", "Back" },
         { "Esc", "Quit on the top level" }, { "ctrl-c", "Quit" }, { "j", "Down" },
@@ -407,21 +407,21 @@ static void test_help_matches_the_keys(void) {
     pty_send_str(s, "x*");
     ASSERT(pty_screen_contains(s, "List shortcuts"), "still open");
     pty_send_str(s, "q");
-    ASSERT_WAIT_GONE(s, "List shortcuts", 3000);
+    ASSERT_WAIT_GONE(s, "List shortcuts");
     NOT_DONE(s);
     pty_send_str(s, "?");
-    ASSERT_WAIT_FOR(s, "List shortcuts", 3000);
+    ASSERT_WAIT_FOR(s, "List shortcuts", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_ESC);
-    ASSERT_WAIT_GONE(s, "List shortcuts", 3000);
+    ASSERT_WAIT_GONE(s, "List shortcuts");
     WAIT_LIST(s);
 
     /* Each listed key does what the help says. */
     pty_send_str(s, "j");
     const char *const down[] = { "  Alpha", "> Bravo", NULL };
-    ASSERT_WAIT_REGION(s, PTY_REGION(3, 0, 2, 7), down, 3000);
+    ASSERT_WAIT_REGION(s, PTY_REGION(3, 0, 2, 7), down, TEST_NO_LIMIT);
     pty_send_str(s, "k");
     const char *const up[] = { "> Alpha", "  Bravo", NULL };
-    ASSERT_WAIT_REGION(s, PTY_REGION(3, 0, 2, 7), up, 3000);
+    ASSERT_WAIT_REGION(s, PTY_REGION(3, 0, 2, 7), up, TEST_NO_LIMIT);
     pty_send_str(s, "r");
     WAIT_DONE(s, "done: reloaded");
     pty_send_str(s, "*");
@@ -429,13 +429,13 @@ static void test_help_matches_the_keys(void) {
     pty_send_str(s, "!");
     WAIT_DONE(s, "done: Junk Alpha");
     pty_send_str(s, "d");
-    ASSERT_WAIT_FOR(s, "Delete Alpha?", 3000);
+    ASSERT_WAIT_FOR(s, "Delete Alpha?", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_ESC);
-    ASSERT_WAIT_GONE(s, "Delete Alpha?", 3000);
+    ASSERT_WAIT_GONE(s, "Delete Alpha?");
     pty_send_str(s, "-");
-    ASSERT_WAIT_FOR(s, "Actions", 3000);
+    ASSERT_WAIT_FOR(s, "Actions", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_ESC);
-    ASSERT_WAIT_GONE(s, "Actions", 3000);
+    ASSERT_WAIT_GONE(s, "Actions");
     pty_close(s);
 }
 
@@ -447,7 +447,7 @@ static void test_help_describes_the_view(void) {
     ASSERT(s != NULL, "start");
     WAIT_LIST(s);
     pty_send_str(s, "?");
-    ASSERT_WAIT_FOR(s, "List shortcuts", 3000);
+    ASSERT_WAIT_FOR(s, "List shortcuts", TEST_NO_LIMIT);
     int title = -1, d1 = -1, d2 = -1, first = -1;
     for (int r = 0; r < ROWS; r++) {
         char row[256];
@@ -474,9 +474,9 @@ static void test_help_describes_the_view(void) {
     ASSERT(s != NULL, "start");
     WAIT_LIST(s);
     pty_send_key(s, PTY_KEY_ENTER);
-    ASSERT_WAIT_FOR(s, "Detail of", 3000);
+    ASSERT_WAIT_FOR(s, "Detail of", TEST_NO_LIMIT);
     pty_send_str(s, "?");
-    ASSERT_WAIT_FOR(s, "Detail shortcuts", 3000);
+    ASSERT_WAIT_FOR(s, "Detail shortcuts", TEST_NO_LIMIT);
     ASSERT(!pty_screen_contains(s, "Three demo rows"), "a view without a description shows none");
     ASSERT(!pty_screen_contains(s, "Enter opens it"), "none of the list's text either");
     pty_close(s);
@@ -500,14 +500,14 @@ static void test_help_search(void) {
     ASSERT(s != NULL, "start");
     WAIT_LIST(s);
     pty_send_str(s, "?");
-    ASSERT_WAIT_FOR(s, "List shortcuts", 3000);
+    ASSERT_WAIT_FOR(s, "List shortcuts", TEST_NO_LIMIT);
     ASSERT(row_of(s, "/ ") < 0, "no search line before '/'");
     pty_send_str(s, "/");
-    ASSERT_WAIT_FOR(s, "/ ", 3000);
+    ASSERT_WAIT_FOR(s, "/ ", TEST_NO_LIMIT);
     ASSERT(row_of(s, "Junk") >= 0, "an empty search narrows nothing");
     /* By a word of the description: the entry keeps its key and its whole text. */
     pty_send_str(s, "toggle");
-    ASSERT_WAIT_FOR(s, "/ toggle", 3000);
+    ASSERT_WAIT_FOR(s, "/ toggle", TEST_NO_LIMIT);
     ASSERT(row_of(s, "Reload") < 0, "the entries without the word are gone");
     int r = row_of(s, "Star - toggle");
     ASSERT(r >= 0, "the entry found by a word of its description");
@@ -528,45 +528,45 @@ static void test_help_search(void) {
     /* Two words, in any case. */
     pty_send_str(s, "\x15");
     pty_send_str(s, "STAR the");
-    ASSERT_WAIT_FOR(s, "/ STAR the", 3000);
+    ASSERT_WAIT_FOR(s, "/ STAR the", TEST_NO_LIMIT);
     ASSERT(row_of(s, "Restart service") < 0, "Restart service has no 'the'");
     ASSERT(row_of(s, "Star - toggle") >= 0, "two words, case-insensitive");
     /* Enter leaves the line and keeps the list; the line stays shown. */
     pty_send_key(s, PTY_KEY_ENTER);
-    ASSERT_WAIT_FOR(s, "/ STAR the", 3000);
+    ASSERT_WAIT_FOR(s, "/ STAR the", TEST_NO_LIMIT);
     ASSERT(row_of(s, "Star - toggle") >= 0 && row_of(s, "Junk") < 0, "Enter keeps the narrowed list");
     ASSERT(row_of(s, "/ STAR the") >= 0, "and the query");
     /* Esc clears the search, the next Esc closes the help. */
     pty_send_key(s, PTY_KEY_ESC);
-    ASSERT_WAIT_FOR(s, "Junk", 3000);
+    ASSERT_WAIT_FOR(s, "Junk", TEST_NO_LIMIT);
     ASSERT(row_of(s, "/ STAR") < 0, "the line is gone");
     ASSERT(pty_screen_contains(s, "List shortcuts"), "the help is still open");
     pty_send_key(s, PTY_KEY_ESC);
-    ASSERT_WAIT_GONE(s, "List shortcuts", 3000);
+    ASSERT_WAIT_GONE(s, "List shortcuts");
     WAIT_LIST(s);
 
     /* A menu-only action is found with '-' in its key column; Esc in the line clears. */
     pty_send_str(s, "?");
-    ASSERT_WAIT_FOR(s, "List shortcuts", 3000);
+    ASSERT_WAIT_FOR(s, "List shortcuts", TEST_NO_LIMIT);
     pty_send_str(s, "/restart");
-    ASSERT_WAIT_FOR(s, "/ restart", 3000);
+    ASSERT_WAIT_FOR(s, "/ restart", TEST_NO_LIMIT);
     ASSERT(row_of(s, "Junk") < 0, "other entries are gone");
     r = row_of(s, "Restart service");
     ASSERT(r >= 0, "the menu-only action is found");
     pty_row_text(s, r, row, sizeof row);
     ASSERT(strstr(row, " - ") != NULL, "with '-' as its key");
     pty_send_key(s, PTY_KEY_ESC);
-    ASSERT_WAIT_FOR(s, "Junk", 3000);
+    ASSERT_WAIT_FOR(s, "Junk", TEST_NO_LIMIT);
     ASSERT(pty_screen_contains(s, "List shortcuts"), "Esc in the line only clears it");
 
     /* No match: the message, the typed word in it, no entry. */
     pty_send_str(s, "/restrat");
-    ASSERT_WAIT_FOR(s, "No key matches \"restrat\"", 3000);
+    ASSERT_WAIT_FOR(s, "No key matches \"restrat\"", TEST_NO_LIMIT);
     ASSERT(row_of(s, "Star") < 0 && row_of(s, "Help") < 0, "no entry is shown");
     r = row_of(s, "/ restrat");
     ASSERT(r >= 0, "the line shows the query");
     pty_send_key(s, PTY_KEY_ESC);
-    ASSERT_WAIT_FOR(s, "Junk", 3000);
+    ASSERT_WAIT_FOR(s, "Junk", TEST_NO_LIMIT);
     pty_close(s);
 }
 
@@ -587,5 +587,5 @@ static const TestCase tests[] = {
 };
 
 int main(int argc, char **argv) {
-    return RUN_SUITE("keys", tests, 100, 120);
+    return RUN_SUITE("keys", tests, 100);
 }

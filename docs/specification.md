@@ -139,12 +139,15 @@ Added after the first implementation (2026-10-03):
   threshold, the integrator judges its raw counters.
   Failure paths are reached by link-time fault injection in the test
   binaries only (`tests/common/faults.c`).
-- Tests wait for a condition, never for a clock: one helper per test
-  family (`tests/common/wait.h` for the unit and PTY suites,
-  `cap_wait_for` in `tests/functional/cap_common.h`, which shares no code
-  with them) polls the condition and ends the moment it holds; the limit
-  is only a ceiling.  A delay of the library itself (the ESC delay) is run
-  without a clock where the order matters (`fault_poll_no_wait`).
+- Tests do not depend on time (test-strategies-model.md).  A wait is for an
+  event or a state and has no limit of its own (`tests/common/wait.h`,
+  `cap_wait_for` in `tests/functional/cap_common.h`, `TEST_NO_LIMIT` for
+  libptytest); one hang limit of 300 s per test names the wait it ends, and
+  a wait ends at once when its event can no longer come.  Every rule about
+  time of the library (ESC delay, wait timeout, idle timeout) asks
+  `src/timecheck.c`, which a unit test replaces with a mock that answers
+  before or after (`tests/common/timecheck_mock.h`); no test measures a
+  duration.
 
 libtuikit is a C11 library for full-screen terminal programs. It exists so
 that the workspace's projects stop rewriting the same terminal code; what they
@@ -232,7 +235,7 @@ Non-goals:
    colour scheme; only `tui_term` installs signal handlers. What reaches the
    terminal, the clock, files and the environment is declared in
    `src/edge.h`, which only the edge modules include (`tty`, `term`,
-   `lineedit`, `buf`, `readfile`, `env`, `fcdisk`, the screen and the
+   `lineedit`, `timecheck`, `buf`, `readfile`, `env`, `fcdisk`, the screen and the
    table for their defaults, and the two users of a file, `mddoc` and `scheme`); the pure
    helpers are in `src/internal.h` (TUI-166). The environment is read through
    one function, `tui__getenv()`: `$TERM`, `$COLORTERM` and `$NO_COLOR` once

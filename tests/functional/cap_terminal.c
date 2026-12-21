@@ -41,12 +41,11 @@ static size_t drain(char *out, size_t cap) {
         CHECK(0, "drain marker written");
         return 0;
     }
-    long long until = cap_now_ms() + 5000;
     char *mark;
     while (!(mark = strstr(out, DRAIN_MARK))) {
-        long long left = until - cap_now_ms();
         struct pollfd pfd = { master, POLLIN, 0 };
-        if (left <= 0 || n + 1 >= cap || poll(&pfd, 1, (int)left) <= 0) {
+        cap_wait_what = "the terminal output";
+        if (n + 1 >= cap || poll(&pfd, 1, -1) <= 0) {
             CHECK(0, "the terminal output arrived");
             return n;
         }
@@ -61,8 +60,9 @@ static size_t drain(char *out, size_t cap) {
 /* The program reads the terminal now: echo is off (its own mode is set)
  * and the process is blocked in its read. */
 static int reading(void *pid) {
+    if (getppid() != *(pid_t *)pid) return -1;      /* the test is gone */
     struct termios t;
-    return tcgetattr(slave, &t) == 0 && !(t.c_lflag & ECHO) && cap_asleep(pid);
+    return tcgetattr(slave, &t) == 0 && !(t.c_lflag & ECHO) && cap_asleep(pid) > 0;
 }
 
 /* A helper process that types @p bytes on the master once this process
@@ -71,7 +71,7 @@ static pid_t typist(const char *bytes) {
     pid_t reader = getpid();
     pid_t p = fork();
     if (p == 0) {
-        if (cap_wait_for(reading, &reader, 5000) != 0) _exit(1);
+        if (cap_wait_for(reading, &reader) != 0) _exit(1);
         ssize_t w = write(master, bytes, strlen(bytes));
         _exit(w == (ssize_t)strlen(bytes) ? 0 : 1);
     }
@@ -127,7 +127,7 @@ static void cap_tty_input(void) {
     tui_tty_raw *raw = tui_tty_raw_enter(slave, 0);
     CHECK_INT(tui_tty_wait(slave, 0), 0, "wait times out");
     CHECK_INT(write(master, "x", 1), 1, "type x");
-    CHECK_INT(tui_tty_wait(slave, 1000), 1, "wait sees input");
+    CHECK_INT(tui_tty_wait(slave, -1), 1, "wait sees input");
     tui_event ev;
     CHECK_INT(tui_tty_read_key(slave, &ev), 1, "read_key");
     CHECK(TUI_EV_IS_CHAR(&ev, 'x'), "the key typed");
@@ -228,10 +228,10 @@ static void cap_term(void) {
     tui_event ev;
     CHECK_INT(tui_term_wait(t, 0, NULL, 0, &ev), 0, "wait times out");
     CHECK_INT(write(master, "q", 1), 1, "type");
-    CHECK_INT(tui_term_wait(t, 1000, NULL, 0, &ev), 1, "wait event");
+    CHECK_INT(tui_term_wait(t, -1, NULL, 0, &ev), 1, "wait event");
     CHECK(TUI_EV_IS_CHAR(&ev, 'q'), "key q");
     CHECK_INT(write(master, "\x1b[200~pasted\x1b[201~", 18), 18, "paste");
-    CHECK_INT(tui_term_wait(t, 1000, NULL, 0, &ev), 1, "wait paste");
+    CHECK_INT(tui_term_wait(t, -1, NULL, 0, &ev), 1, "wait paste");
     CHECK_INT(ev.type, TUI_EV_PASTE, "paste event");
     CHECK_INT(ev.paste_len, 6, "paste length");
 
@@ -239,7 +239,7 @@ static void cap_term(void) {
     CHECK_INT(pipe(pp), 0, "pipe");
     struct pollfd pf = { pp[0], POLLIN, 0 };
     CHECK_INT(write(pp[1], "z", 1), 1, "write the extra fd");
-    CHECK_INT(tui_term_wait(t, 1000, &pf, 1, &ev), 1, "wait extra fd");
+    CHECK_INT(tui_term_wait(t, -1, &pf, 1, &ev), 1, "wait extra fd");
     CHECK_INT(ev.type, TUI_EV_FD, "fd event");
     CHECK_INT(ev.fd_index, 0, "fd index");
     close(pp[0]); close(pp[1]);
@@ -247,7 +247,7 @@ static void cap_term(void) {
     struct winsize ws = { 40, 120, 0, 0 };
     ioctl(master, TIOCSWINSZ, &ws);
     kill(getpid(), SIGWINCH);
-    CHECK_INT(tui_term_wait(t, 1000, NULL, 0, &ev), 1, "resize wakes the wait");
+    CHECK_INT(tui_term_wait(t, -1, NULL, 0, &ev), 1, "resize wakes the wait");
     CHECK_INT(ev.type, TUI_EV_RESIZE, "resize event");
     CHECK_INT(ev.rows, 40, "new rows");
     CHECK_INT(ev.cols, 120, "new cols");
@@ -260,7 +260,7 @@ static void cap_term(void) {
     CHECK_INT(tui_term_resume(t), 0, "resume");
     drain(out, sizeof out);
     CHECK_HAS(out, "\x1b[?1049h", "alternate screen again");
-    CHECK_INT(tui_term_wait(t, 1000, NULL, 0, &ev), 1, "wait after resume");
+    CHECK_INT(tui_term_wait(t, -1, NULL, 0, &ev), 1, "wait after resume");
     CHECK_INT(ev.type, TUI_EV_RESIZE, "resume reports a resize");
 
     CHECK_INT(tui_term_close(t), 0, "close");
@@ -336,11 +336,11 @@ static void cap_readline(void) {
 }
 
 int main(void) {
-    cap_tty_size_and_mode();
-    cap_tty_input();
-    cap_tty_password();
-    cap_term();
-    cap_lineedit_run();
-    cap_readline();
+    CAP_RUN(cap_tty_size_and_mode);
+    CAP_RUN(cap_tty_input);
+    CAP_RUN(cap_tty_password);
+    CAP_RUN(cap_term);
+    CAP_RUN(cap_lineedit_run);
+    CAP_RUN(cap_readline);
     return cap_finish("cap-terminal");
 }

@@ -13,6 +13,7 @@
 #include "faults.h"
 #include "test_helpers.h"
 #include "tty_fixture.h"
+#include "timecheck_mock.h"
 #include "tuikit/tty.h"
 
 #include <errno.h>
@@ -149,34 +150,34 @@ static void test_read_key(void) {
     ASSERT_EQ_INT(read(p.slave, &c, 1), 1, "next byte still there");
     ASSERT_EQ_INT(c, 'b', "next byte is b");
 
-    /* A lone ESC is reported after the ESC delay. */
-    ASSERT(wait_for_quiet_machine("the ESC delay") == 0, "a quiet machine");
+    /* A lone ESC is reported when the ESC delay has run out. */
+    tc_reset();
+    tc_esc(TC_AFTER);
     tpair_type(&p, "\x1b");
-    int64_t t0 = test_now_ms();
     ASSERT_EQ_INT(tui_tty_read_key(p.slave, &ev), 1, "read Esc");
-    int64_t dt = test_now_ms() - t0;
     ASSERT_EQ_INT(ev.key, TUI_KEY_ESC, "Esc");
-    ASSERT(dt >= TUI_ESC_DELAY_DEFAULT - 5, "Esc waited for the ESC delay");
-    ASSERT(dt < 2000, "Esc did not hang");
+    ASSERT_EQ_INT(tc_esc_delay(), TUI_ESC_DELAY_DEFAULT, "the default ESC delay");
 
     /* An unfinished sequence is dropped after the delay; the key typed
      * later is the one returned.  The delay passes at once (the poll fault)
      * and the key is typed when the reader blocks in its read again: no
      * clock decides whether "k" joins the sequence. */
     tpair_type(&p, "\x1b[1;");
-    ASSERT(test_wait_input(p.slave, 4, 5000) == 0, "the sequence has arrived");
+    ASSERT(test_wait_input(p.slave, 4) == 0, "the sequence has arrived");
+    tc_esc(TC_BEFORE);      /* the delay passes in poll() alone */
     fault_poll_no_wait(1);
     pid_t reader = getpid();
     pid_t pid = fork();
     ASSERT(pid >= 0, "fork");
     if (pid == 0) {
-        if (test_wait_asleep(reader, 5000) != 0) _exit(1);
+        if (test_wait_asleep(reader) != 0) _exit(1);
         tpair_type(&p, "k");
         _exit(0);
     }
     ASSERT_EQ_INT(tui_tty_read_key(p.slave, &ev), 1, "a key");
     ASSERT(TUI_EV_IS_CHAR(&ev, 'k'), "k, after the dropped sequence");
     fault_reset();
+    tc_reset();
     int typed = -1;
     waitpid(pid, &typed, 0);
     ASSERT(WIFEXITED(typed) && WEXITSTATUS(typed) == 0, "typed when the reader blocked");
@@ -225,7 +226,7 @@ static void test_read_password_tty(void) {
     }
     close(res[1]);
     char seen[256];
-    ASSERT(tpair_read_until(&p, "Password: ", seen, sizeof(seen), 3000) == 0,
+    ASSERT(tpair_read_until(&p, "Password: ", seen, sizeof(seen)) == 0,
            "prompt \"Password: \" written to the terminal");
     /* Echo is off before the prompt appears: no waiting needed. */
     struct termios t;
@@ -236,7 +237,7 @@ static void test_read_password_tty(void) {
     ssize_t n = read(res[0], out, sizeof(out) - 1);
     ASSERT(n > 0, "child reported");
     ASSERT_EQ_STR(out, "7|secret-|1", "password truncated to the buffer, echo restored");
-    ASSERT(tpair_read_until(&p, "\n", seen, sizeof(seen), 3000) == 0, "newline after the password");
+    ASSERT(tpair_read_until(&p, "\n", seen, sizeof(seen)) == 0, "newline after the password");
     ASSERT(strstr(seen, "secret") == NULL, "the password was not echoed");
     int st = 0;
     waitpid(pid, &st, 0);
@@ -388,7 +389,7 @@ static void test_read_password_masked_mode(void) {
     }
     close(res[1]);
     char seen[128];
-    ASSERT(tpair_read_until(&p, "Password: ", seen, sizeof(seen), 3000) == 0, "prompt");
+    ASSERT(tpair_read_until(&p, "Password: ", seen, sizeof(seen)) == 0, "prompt");
     struct termios t;
     tcgetattr(p.slave, &t);
     ASSERT_EQ_INT(t.c_lflag & (ECHO | ICANON | ISIG | IEXTEN), 0, "echo, canonical, signals, extensions off");
@@ -466,5 +467,5 @@ static const TestCase tests[] = {
 };
 
 int main(int argc, char **argv) {
-    return RUN_SUITE("tty", tests, 85, 60);
+    return RUN_SUITE("tty", tests, 85);
 }

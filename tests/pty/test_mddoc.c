@@ -40,7 +40,7 @@ static const char *row_text(PtySession *s, int row) {
 static void test_shows_the_file(void) {
     PtySession *s = start(NULL);
     ASSERT(s != NULL, "start");
-    ASSERT_WAIT_FOR(s, "/ search", 5000);
+    ASSERT_WAIT_FOR(s, "/ search", TEST_NO_LIMIT);
     ASSERT_SCREEN_CONTAINS(s, "Guide");
     ASSERT_EQ_INT(pty_cell_bg(s, 0, 0), PTY_BG_BLUE, "the title bar");
     ASSERT_EQ_STR(row_text(s, 1), "Guide", "the first heading");
@@ -50,86 +50,86 @@ static void test_shows_the_file(void) {
     ASSERT_SCREEN_CONTAINS(s, "o contents");
     ASSERT_SCREEN_CONTAINS(s, "? help");
     pty_send_key(s, PTY_KEY_PGDN);
-    ASSERT_WAIT_FOR(s, "int main(void) {", 5000);
+    ASSERT_WAIT_FOR(s, "int main(void) {", TEST_NO_LIMIT);
     pty_send_str(s, "G");
-    ASSERT_WAIT_FOR(s, "The last line of the appendix.", 5000);
+    ASSERT_WAIT_FOR(s, "The last line of the appendix.", TEST_NO_LIMIT);
     pty_send_str(s, "g");
-    ASSERT_WAIT_FOR(s, "the first point", 5000);
+    ASSERT_WAIT_FOR(s, "the first point", TEST_NO_LIMIT);
     pty_send_str(s, "q");
-    ASSERT_EQ_INT(pty_wait_exit(s, 3000), 0, "q on the first file closes the box");
+    ASSERT_EQ_INT(pty_wait_exit(s, TEST_NO_LIMIT), 0, "q on the first file closes the box");
     pty_close(s);
 }
 
 static void test_search_and_contents(void) {
     PtySession *s = start(NULL);
     ASSERT(s != NULL, "start");
-    ASSERT_WAIT_FOR(s, "/ search", 5000);
+    ASSERT_WAIT_FOR(s, "/ search", TEST_NO_LIMIT);
     pty_send_str(s, "/zephyr");
-    ASSERT_WAIT_FOR(s, "/zephyr", 5000);
+    ASSERT_WAIT_FOR(s, "/zephyr", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_ENTER);
-    ASSERT_WAIT_FOR(s, "The zephyr word is here, near the end.", 5000);
+    ASSERT_WAIT_FOR(s, "The zephyr word is here, near the end.", TEST_NO_LIMIT);
     ASSERT_EQ_STR(row_text(s, 1), "The zephyr word is here, near the end.", "the match on top");
     pty_send_str(s, "/nowhere");
     pty_send_key(s, PTY_KEY_ENTER);
-    ASSERT_WAIT_FOR(s, "Not found: nowhere", 5000);
+    ASSERT_WAIT_FOR(s, "Not found: nowhere", TEST_NO_LIMIT);
     pty_send_str(s, "g");
-    ASSERT_WAIT_GONE(s, "Not found", 5000);
+    ASSERT_WAIT_GONE(s, "Not found");
     pty_send_str(s, "o");
-    ASSERT_WAIT_FOR(s, "Contents", 5000);
+    ASSERT_WAIT_FOR(s, "Contents", TEST_NO_LIMIT);
     ASSERT_SCREEN_CONTAINS(s, "    Deep");
     pty_send_str(s, "jjj");                     /* Guide, Lists, Table, Code */
     pty_send_key(s, PTY_KEY_ENTER);
-    ASSERT_WAIT_GONE(s, "Contents", 5000);
+    ASSERT_WAIT_GONE(s, "Contents");
     ASSERT_EQ_STR(row_text(s, 1), "Code", "the section on top");
     pty_send_key(s, PTY_KEY_CTRL_C);
-    ASSERT_EQ_INT(pty_wait_exit(s, 3000), 3, "ctrl-c quits");
+    ASSERT_EQ_INT(pty_wait_exit(s, TEST_NO_LIMIT), 3, "ctrl-c quits");
     pty_close(s);
 }
 
 static void test_link_and_back(void) {
     PtySession *s = start(NULL);
     ASSERT(s != NULL, "start");
-    ASSERT_WAIT_FOR(s, "/ search", 5000);
+    ASSERT_WAIT_FOR(s, "/ search", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_TAB);
-    ASSERT_WAIT_FOR(s, "Read the other file (other.md)", 5000);
+    ASSERT_WAIT_FOR(s, "Read the other file (other.md)", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_ENTER);
-    ASSERT_WAIT_FOR(s, "Guide \xC2\xB7 other.md", 5000);
+    ASSERT_WAIT_FOR(s, "Guide \xC2\xB7 other.md", TEST_NO_LIMIT);
     ASSERT_EQ_STR(row_text(s, 1), "Other", "the other file");
     pty_send_key(s, PTY_KEY_BACK);
-    ASSERT_WAIT_GONE(s, "other.md \xC2\xB7", 5000);
-    ASSERT_WAIT_FOR(s, "Read the other file", 5000);
+    ASSERT_WAIT_GONE(s, "other.md \xC2\xB7");
+    ASSERT_WAIT_FOR(s, "Read the other file", TEST_NO_LIMIT);
     ASSERT_SCREEN_NOT_CONTAINS(s, "Guide \xC2\xB7 other.md");
     pty_send_key(s, PTY_KEY_TAB);
     pty_send_key(s, PTY_KEY_TAB);
     pty_send_key(s, PTY_KEY_ENTER);
-    ASSERT_WAIT_FOR(s, "The details of the other file.", 5000);
+    ASSERT_WAIT_FOR(s, "The details of the other file.", TEST_NO_LIMIT);
     ASSERT_EQ_STR(row_text(s, 1), "Details", "the #details section");
     pty_send_key(s, PTY_KEY_LEFT);
-    ASSERT_WAIT_GONE(s, "The details of the other file.", 5000);
+    ASSERT_WAIT_GONE(s, "The details of the other file.");
     pty_send_key(s, PTY_KEY_ESC);
-    ASSERT_EQ_INT(pty_wait_exit(s, 3000), 0, "Esc on the first file closes");
+    ASSERT_EQ_INT(pty_wait_exit(s, TEST_NO_LIMIT), 0, "Esc on the first file closes");
     pty_close(s);
 }
 
 static void test_help_and_dialog(void) {
     PtySession *s = start("dialog");
     ASSERT(s != NULL, "start");
-    ASSERT_WAIT_FOR(s, "/ search", 5000);
+    ASSERT_WAIT_FOR(s, "/ search", TEST_NO_LIMIT);
     ASSERT_SCREEN_CONTAINS(s, "The program under the box");
     ASSERT_CELL_TEXT(s, 1, 1, "\xE2\x94\x8C");
     ASSERT_SCREEN_CONTAINS(s, " Guide ");
     pty_send_str(s, "?");
-    ASSERT_WAIT_FOR(s, "Document help", 5000);
+    ASSERT_WAIT_FOR(s, "Document help", TEST_NO_LIMIT);
     ASSERT_SCREEN_CONTAINS(s, "the contents: jump to a section");
     pty_send_str(s, "d");
-    ASSERT_WAIT_FOR(s, "Document view", 5000);
+    ASSERT_WAIT_FOR(s, "Document view", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_ESC);
-    ASSERT_WAIT_GONE(s, "Document view", 5000);
+    ASSERT_WAIT_GONE(s, "Document view");
     ASSERT_SCREEN_NOT_CONTAINS(s, "Document help");
     pty_send_str(s, "n");
-    ASSERT_WAIT_FOR(s, "No search: / starts one", 5000);
+    ASSERT_WAIT_FOR(s, "No search: / starts one", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_ESC);
-    ASSERT_EQ_INT(pty_wait_exit(s, 3000), 0, "Esc closes");
+    ASSERT_EQ_INT(pty_wait_exit(s, TEST_NO_LIMIT), 0, "Esc closes");
     pty_close(s);
 }
 
@@ -141,5 +141,5 @@ static const TestCase tests[] = {
 };
 
 int main(int argc, char **argv) {
-    return RUN_SUITE("mddoc", tests, 40, 120);
+    return RUN_SUITE("mddoc", tests, 40);
 }

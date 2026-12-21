@@ -532,5 +532,5 @@ static const TestCase tests[] = {
 
 int main(int argc, char **argv) {
     setup();
-    return RUN_SUITE("scheme", tests, 250, 60);
+    return RUN_SUITE("scheme", tests, 250);
 }

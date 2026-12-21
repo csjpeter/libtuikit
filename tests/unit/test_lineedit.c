@@ -12,6 +12,7 @@
 
 #include "test_helpers.h"
 #include "tty_fixture.h"
+#include "timecheck_mock.h"
 #include "tuikit/lineedit.h"
 #include "tuikit/tty.h"
 
@@ -481,11 +482,11 @@ static void test_readline_tty(void) {
                   "interrupt flag (mamind)");
     o.interrupt = NULL;
     o.timeout_sec = 1;
-    ASSERT(wait_for_quiet_machine("the idle timeout") == 0, "a quiet machine");
-    int64_t t0 = test_now_ms();
+    tc_reset();
+    tc_deadline(TC_AFTER);
     ASSERT_EQ_INT(tui_readline("> ", buf, sizeof(buf), &o), TUI_READLINE_TIMEOUT, "idle timeout");
-    int64_t dt = test_now_ms() - t0;
-    ASSERT(dt >= 950 && dt < 3000, "timed out after about a second");
+    ASSERT_EQ_INT(tc_timeout(), 1000, "one second of silence");
+    tc_reset();
     o.timeout_sec = 0;
     tcgetattr(p.slave, &after);
     ASSERT(after.c_lflag & ICANON, "mode restored after every ending");
@@ -511,12 +512,11 @@ static void test_readline_sigint(void) {
     sigemptyset(&sa.sa_mask);
     sigaction(SIGINT, &sa, &old);
     g_int = 0;
-    ASSERT(wait_for_quiet_machine("the interrupted read") == 0, "a quiet machine");
     pid_t reader = getpid();
     pid_t pid = fork();
     ASSERT(pid >= 0, "fork");
     if (pid == 0) {
-        if (test_wait_asleep(reader, 5000) != 0) _exit(1);  /* blocked in the read */
+        if (test_wait_asleep(reader) != 0) _exit(1);  /* blocked in the read */
         kill(reader, SIGINT);
         _exit(0);
     }
@@ -526,9 +526,8 @@ static void test_readline_sigint(void) {
     o.interrupt = &g_int;
     o.flags = TUI_TERM_KEEP_ISIG;
     char buf[16];
-    int64_t t0 = test_now_ms();
+    /* No idle timeout: only the interrupt can end the read. */
     ASSERT_EQ_INT(tui_readline("> ", buf, sizeof(buf), &o), TUI_READLINE_INTERRUPT, "interrupted");
-    ASSERT(test_now_ms() - t0 < 1000, "promptly");
     waitpid(pid, NULL, 0);
     sigaction(SIGINT, &old, NULL);
     tpair_close(&p);
@@ -580,5 +579,5 @@ static const TestCase tests[] = {
 };
 
 int main(int argc, char **argv) {
-    return RUN_SUITE("lineedit", tests, 130, 60);
+    return RUN_SUITE("lineedit", tests, 130);
 }

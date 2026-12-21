@@ -27,11 +27,11 @@ static PtySession *start(const char *arg) { return start_at(arg, 80, 24); }
 
 /* The description, opened by ? and d. */
 static void open_desc(PtySession *s) {
-    ASSERT_WAIT_FOR(s, "check: ok", 5000);
+    ASSERT_WAIT_FOR(s, "check: ok", TEST_NO_LIMIT);
     pty_send_str(s, "?");
-    ASSERT_WAIT_FOR(s, "Work help", 5000);
+    ASSERT_WAIT_FOR(s, "Work help", TEST_NO_LIMIT);
     pty_send_str(s, "d");
-    ASSERT_WAIT_FOR(s, "Work view", 5000);
+    ASSERT_WAIT_FOR(s, "Work view", TEST_NO_LIMIT);
 }
 
 /* Row @p row holds @p text after the frame. */
@@ -44,9 +44,9 @@ static int framed(PtySession *s, int row, const char *text) {
 static void test_page_and_description(void) {
     PtySession *s = start(NULL);
     ASSERT(s != NULL, "start");
-    ASSERT_WAIT_FOR(s, "check: ok", 5000);
+    ASSERT_WAIT_FOR(s, "check: ok", TEST_NO_LIMIT);
     pty_send_str(s, "?");
-    ASSERT_WAIT_FOR(s, "Work help", 5000);
+    ASSERT_WAIT_FOR(s, "Work help", TEST_NO_LIMIT);
     ASSERT_SCREEN_CONTAINS(s, "Press d: what this view is and what each column means.");
     ASSERT_SCREEN_CONTAINS(s, "This view");
     ASSERT_SCREEN_CONTAINS(s, "open the row");
@@ -54,14 +54,14 @@ static void test_page_and_description(void) {
     ASSERT_SCREEN_CONTAINS(s, "this page");
     ASSERT_SCREEN_NOT_CONTAINS(s, "what it is doing now");
     pty_send_str(s, "d");
-    ASSERT_WAIT_FOR(s, "Work view", 5000);
+    ASSERT_WAIT_FOR(s, "Work view", TEST_NO_LIMIT);
     ASSERT_SCREEN_CONTAINS(s, "The tickets in work and what works on them.");
     ASSERT_SCREEN_CONTAINS(s, "ITEM          Item");
     ASSERT_SCREEN_CONTAINS(s, "              the ticket or its session");
     ASSERT_SCREEN_CONTAINS(s, "NOTE          Note");
     ASSERT_SCREEN_NOT_CONTAINS(s, "Press d");
     pty_send_key(s, PTY_KEY_ESC);                    /* closes the description and the page */
-    ASSERT_WAIT_GONE(s, "Work view", 5000);
+    ASSERT_WAIT_GONE(s, "Work view");
     ASSERT_SCREEN_NOT_CONTAINS(s, "Work help");
     pty_send_str(s, "q");
     pty_close(s);
@@ -88,7 +88,7 @@ static void test_wide(void) {
     ASSERT_EQ_INT(pty_cell_fg(s, 9, 21), PTY_FG_DEFAULT, "the meaning in the text's");
     ASSERT_CELL_ATTR(s, 13, 16, PTY_ATTR_DIM);                       /* the reference */
     pty_send_key(s, PTY_KEY_ESC);
-    ASSERT_WAIT_GONE(s, "Work view", 5000);
+    ASSERT_WAIT_GONE(s, "Work view");
     pty_send_str(s, "q");
     pty_close(s);
 }
@@ -111,7 +111,7 @@ static void test_narrow(void) {
     ASSERT_EQ_INT(pty_cell_fg(s, 11, 6), PTY_FG_GREEN, "run in its colour");
     ASSERT_CELL_ATTR(s, 17, 6, PTY_ATTR_DIM);
     pty_send_key(s, PTY_KEY_ESC);
-    ASSERT_WAIT_GONE(s, "Work view", 5000);
+    ASSERT_WAIT_GONE(s, "Work view");
     pty_send_str(s, "q");
     pty_close(s);
 }
@@ -119,11 +119,11 @@ static void test_narrow(void) {
 static void test_search_keeps_d(void) {
     PtySession *s = start(NULL);
     ASSERT(s != NULL, "start");
-    ASSERT_WAIT_FOR(s, "check: ok", 5000);
+    ASSERT_WAIT_FOR(s, "check: ok", TEST_NO_LIMIT);
     pty_send_str(s, "?");
-    ASSERT_WAIT_FOR(s, "Work help", 5000);
+    ASSERT_WAIT_FOR(s, "Work help", TEST_NO_LIMIT);
     pty_send_str(s, "/d");                           /* a d typed in the search is text */
-    ASSERT_WAIT_FOR(s, "describe the row", 5000);
+    ASSERT_WAIT_FOR(s, "describe the row", TEST_NO_LIMIT);
     ASSERT_SCREEN_NOT_CONTAINS(s, "Work view");
     pty_close(s);
 }
@@ -131,7 +131,7 @@ static void test_search_keeps_d(void) {
 static void test_a_column_not_described(void) {
     PtySession *s = start("bad");
     ASSERT(s != NULL, "start");
-    ASSERT_WAIT_FOR(s, "check: column \"NOTE\" is not described", 5000);
+    ASSERT_WAIT_FOR(s, "check: column \"NOTE\" is not described", TEST_NO_LIMIT);
     pty_close(s);
 }
 
@@ -145,5 +145,5 @@ static const TestCase tests[] = {
 
 int main(int argc, char **argv) {
     (void)argc; (void)argv;
-    return RUN_SUITE("viewdoc", tests, 30, 60);
+    return RUN_SUITE("viewdoc", tests, 30);
 }

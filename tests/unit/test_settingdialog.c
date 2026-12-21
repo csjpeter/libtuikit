@@ -297,5 +297,5 @@ static const TestCase tests[] = {
 };
 
 int main(int argc, char **argv) {
-    return RUN_SUITE("settingdialog", tests, 80, 60);
+    return RUN_SUITE("settingdialog", tests, 80);
 }

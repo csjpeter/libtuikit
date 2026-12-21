@@ -64,9 +64,9 @@ MOCK
 # ctest: the suites come from MOCK_unit, MOCK_pty, MOCK_functional (names
 # separated by spaces); what a suite does is told by its name: "bad" fails
 # with a count, "crash" and "slow" die, "script" prints a checker's summary,
-# "silent" prints nothing, "hang" prints one line and then nothing more,
-# "chatty" prints at every tick for longer than the idle limit, "linger" ends
-# and leaves a process behind.  While a suite runs, the result file's status is
+# "silent" prints nothing, "hang" prints one line and then nothing more and
+# never ends, "linger" ends and leaves a process behind (both read a FIFO that
+# nobody writes).  While a suite runs, the result file's status is
 # recorded in $FIX/seen.
 cat > "$FIX/bin/ctest" <<MOCK
 #!/usr/bin/env bash
@@ -113,9 +113,8 @@ case "$name" in
     *slow*)   echo "1: ***Timeout"; exit 8 ;;
     *script*) echo "1: checked: 7, failed: 0"; exit 0 ;;
     *silent*) exit 0 ;;
-    *hang*)   echo "1: started"; exec sleep "$MOCK_HANG_S" ;;
-    *chatty*) for i in 1 2 3 4 5 6; do echo "1: tick $i"; sleep "$MOCK_TICK_S"; done; exit 0 ;;
-    *linger*) sleep "$MOCK_HANG_S" & echo "1: done"; exit 0 ;;
+    *hang*)   echo "1: started"; exec cat "$FIX/never" ;;
+    *linger*) cat "$FIX/never" & echo "1: done"; exit 0 ;;
     *)        echo "1: Assertions run:   5"; echo "1: Assertions failed:0"; exit 0 ;;
 esac
 MOCK
@@ -296,21 +295,44 @@ rc=0; ( cd "$FIX/tree" && "$M" test 'alpha:test_two' ) > "$FIX/o.log" 2>&1 || rc
 rm -f "$FIX/tree/build/tests/unit/bin/alpha"
 
 echo "--- a child is waited for by silence"
-# The default idle limit is 30 s; this copy of manage.sh has a short one.
-sed -i 's/^ITEM_IDLE_S=30$/ITEM_IDLE_S=2/' "$M"
-check "the copy has the short limit" grep -qx 'ITEM_IDLE_S=2' "$M"
-export MOCK_unit="alpha hang1 chatty1 linger1" MOCK_HANG_S=600 MOCK_TICK_S=0.5
+# The hanging suite never ends by itself: only the watcher can end it.  A limit
+# of 0 has passed at the first look (test-strategies-model.md, pattern 5); the
+# ceiling stays far away, so the idle limit alone can fire.
+mkfifo "$FIX/never"
+export MOCK_unit="hang1"
 f="$R/test.result"
-rc=0; t0=$SECONDS; "$M" test > "$FIX/o.log" 2>&1 || rc=$?
-[ "$rc" -ne 0 ] && [ $(( SECONDS - t0 )) -lt 120 ] && pass "the silent suite is killed, not waited for" \
-    || fail "silence: exit $rc after $(( SECONDS - t0 )) s"
+rc=0; ITEM_IDLE_S=0 ITEM_GRACE_S=0 "$M" test > "$FIX/o.log" 2>&1 || rc=$?
+[ "$rc" -ne 0 ] && pass "the silent suite is killed, not waited for" || fail "silence: exit $rc"
 grep -Eq '^suite: hang1 timeout ' "$f" && pass "it is a timeout in the result" || fail "hang1: $(grep hang1 "$f")"
-grep -q 'unit.hang1 printed nothing for 2 s (idle limit); killed' "$FIX/o.log" \
+grep -q 'unit.hang1 printed nothing for 0 s (idle limit); killed' "$FIX/o.log" \
     && pass "the log names the program and the limit" || { fail "no line"; cat "$FIX/o.log" >&2; }
-grep -Eq '^suite: chatty1 pass ' "$f" && pass "output restarts the limit" || fail "chatty1: $(grep chatty1 "$f")"
-grep -Eq '^suite: linger1 pass ' "$f" && grep -q 'unit.linger1 ended and left processes behind' "$FIX/o.log" \
+export MOCK_unit="alpha linger1"
+rc=0; ITEM_GRACE_S=0 "$M" test > "$FIX/o.log" 2>&1 || rc=$?
+[ "$rc" -eq 0 ] && grep -Eq '^suite: linger1 pass ' "$f" && grep -q 'unit.linger1 ended and left processes behind' "$FIX/o.log" \
     && pass "a left-over process is named, not waited for" || fail "linger1: $(grep linger1 "$f" "$FIX/o.log")"
-cp "$SRC/manage.sh" "$M"
+
+echo "--- output restarts the idle limit"
+# The watcher of manage.sh with a check of our own instead of its clock: each
+# mark is a new number; the check never says the time has come, records what it
+# was asked about and lets the child end once it saw a mark newer than the
+# child's first line.
+mkfifo "$FIX/go"
+rc=0
+(
+    ITEM_GRACE_S=0
+    eval "$(sed -n -e '/^run_watched() {/,/^}/p' -e '/^group_left() {/,/^}/p' "$M")"
+    n=0 released=""
+    mark_now() { n=$((n + 1)); MARK=$n; }
+    time_reached() {
+        if [ "$2" = 77 ] && [ "$1" -gt 1 ] && [ -z "$released" ]; then
+            released=1; echo "idle since mark $1" > "$FIX/restarted"; echo > "$FIX/go"
+        fi
+        return 1
+    }
+    run_watched chatty 77 88 "$FIX/chatty.log" bash -c 'echo tick; read -r _ < "$1"' _ "$FIX/go"
+) || rc=$?
+[ "$rc" -eq 0 ] && grep -qx 'idle since mark 2' "$FIX/restarted" \
+    && pass "a line of output moves the start of the idle limit" || fail "restart: $rc"
 
 echo "--- gate 1: one queue, every failed test in the summary"
 export MOCK_unit="alpha bad1" MOCK_pty="p1" MOCK_functional="f1"

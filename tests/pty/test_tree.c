@@ -45,7 +45,7 @@ static const PtyStyleKey g_legend[] = {
 
 #define SCREEN(s, ...) do { \
     const char *const _w[] = { __VA_ARGS__, NULL }; \
-    ASSERT_WAIT_SCREEN(s, _w, 5000); \
+    ASSERT_WAIT_SCREEN(s, _w, TEST_NO_LIMIT); \
 } while (0)
 
 #define DONE(what) " Tree", what
@@ -152,7 +152,7 @@ static void test_esc_quits(void) {
     ASSERT(s != NULL, "start");
     SCREEN(s, " Tree", "done: nothing", "", "+ Alpha (2)", "+ Bravo (1)", "  Charlie");
     pty_send_key(s, PTY_KEY_ESC);
-    ASSERT_EQ_INT(pty_wait_exit(s, 3000), 0, "Esc quits");
+    ASSERT_EQ_INT(pty_wait_exit(s, TEST_NO_LIMIT), 0, "Esc quits");
     pty_close(s);
 }
 
@@ -166,5 +166,5 @@ static const TestCase tests[] = {
 };
 
 int main(int argc, char **argv) {
-    return RUN_SUITE("tree-pty", tests, 30, 120);
+    return RUN_SUITE("tree-pty", tests, 30);
 }

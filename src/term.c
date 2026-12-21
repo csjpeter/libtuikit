@@ -510,7 +510,7 @@ int tui_term_wait(tui_term *t, int timeout_ms, struct pollfd *extra,
         pfd = malloc((size_t)npfd * sizeof(*pfd));
         if (!pfd) return -1;
     }
-    int64_t deadline = timeout_ms >= 0 ? tui__now_ms() + timeout_ms : -1;
+    int64_t deadline = tui__deadline(timeout_ms);
     int rc;
 
     for (;;) {
@@ -545,7 +545,7 @@ int tui_term_wait(tui_term *t, int timeout_ms, struct pollfd *extra,
         int64_t now = tui__now_ms();
         if (!tui_decoder_pending(&t->dec)) t->pending_since = -1;
         else if (t->pending_since < 0) t->pending_since = now;
-        int wait = tui__esc_wait(now, t->pending_since, t->esc_delay_ms, deadline);
+        int wait = tui__wait_ms(t->pending_since, t->esc_delay_ms, deadline);
         if (wait == TUI__ESC_EXPIRED) {
             t->pending_since = -1;
             if (tui_decoder_timeout(&t->dec, ev)) {
@@ -575,7 +575,7 @@ int tui_term_wait(tui_term *t, int timeout_ms, struct pollfd *extra,
         if (pr == 0) {
             /* An incomplete sequence stays held; its ESC delay keeps
              * running across calls (pending_since is not reset). */
-            if (deadline >= 0 && tui__now_ms() >= deadline) {
+            if (deadline >= 0 && tui__wait_ms(-1, 0, deadline) == 0) {
                 rc = 0;
                 break;
             }

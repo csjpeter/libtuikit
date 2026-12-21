@@ -822,5 +822,5 @@ static const TestCase tests[] = {
 };
 
 int main(int argc, char **argv) {
-    return RUN_SUITE("fieldset", tests, 80, 60);
+    return RUN_SUITE("fieldset", tests, 80);
 }

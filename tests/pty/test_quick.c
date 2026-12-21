@@ -42,7 +42,7 @@ static const PtyStyleKey g_legend[] = {
 
 #define WAIT_DONE(s, what) do { \
     const char *const _d[] = { what, NULL }; \
-    ASSERT_WAIT_REGION(s, PTY_REGION(0, 0, 1, (int)sizeof(what) - 1), _d, 3000); \
+    ASSERT_WAIT_REGION(s, PTY_REGION(0, 0, 1, (int)sizeof(what) - 1), _d, TEST_NO_LIMIT); \
 } while (0)
 
 /* The letters the library assigns to the ten entries, top to bottom. */
@@ -74,7 +74,7 @@ static void test_ten_entries_at_80_columns(void) {
     PtySession *s = start(80);
     ASSERT(s != NULL, "start");
     pty_send_str(s, "-");
-    ASSERT_WAIT_SCREEN(s, g_menu80, 3000);
+    ASSERT_WAIT_SCREEN(s, g_menu80, TEST_NO_LIMIT);
     for (int i = 0; i < 10; i++) {
         char want[2] = { g_letters[i], '\0' }, w[64];
         snprintf(w, sizeof w, "row %d: the letter", i);
@@ -98,26 +98,26 @@ static void test_quick_key_runs_and_confirms(void) {
     ASSERT(s != NULL, "start");
     pty_send_str(s, "-l");
     WAIT_DONE(s, "done: Label");
-    ASSERT_WAIT_GONE(s, "Actions", 3000);
+    ASSERT_WAIT_GONE(s, "Actions");
     pty_send_str(s, "-m");
     WAIT_DONE(s, "done: Move");
     /* The serious entry: the confirmation opens, nothing is done yet. */
     pty_send_str(s, "-d");
-    ASSERT_WAIT_FOR(s, "Delete Alpha? It cannot be undone.", 3000);
+    ASSERT_WAIT_FOR(s, "Delete Alpha? It cannot be undone.", TEST_NO_LIMIT);
     ASSERT(pty_screen_contains(s, "[ Yes ]  [ No  ]"), "Yes and No");
     ASSERT(pty_screen_contains(s, "done: Move"), "nothing was performed");
     pty_send_str(s, "\r");                                  /* Enter on the default No */
-    ASSERT_WAIT_GONE(s, "Delete Alpha?", 3000);
+    ASSERT_WAIT_GONE(s, "Delete Alpha?");
     ASSERT(pty_screen_contains(s, "done: Move"), "still nothing performed");
     pty_send_str(s, "-t");                                  /* the other serious one */
-    ASSERT_WAIT_FOR(s, "Restart Alpha?", 3000);
+    ASSERT_WAIT_FOR(s, "Restart Alpha?", TEST_NO_LIMIT);
     pty_send_str(s, "y");
     WAIT_DONE(s, "done: Restart the whole service and its workers");
     /* A letter the menu does not have, and the list keys, still work. */
     pty_send_str(s, "-xjj\r");                              /* x is no quick key; j j Enter: Rename */
     WAIT_DONE(s, "done: Rename");
     pty_send_str(s, "-\x1b");
-    ASSERT_WAIT_GONE(s, "Actions", 3000);
+    ASSERT_WAIT_GONE(s, "Actions");
     pty_send_str(s, "\x1b");
     pty_close(s);
 }
@@ -127,10 +127,10 @@ static void test_menu_help(void) {
     PtySession *s = start(80);
     ASSERT(s != NULL, "start");
     pty_send_str(s, "-?");
-    ASSERT_WAIT_FOR(s, "run the entry (a serious one asks first)", 3000);
+    ASSERT_WAIT_FOR(s, "run the entry (a serious one asks first)", TEST_NO_LIMIT);
     ASSERT(pty_screen_contains(s, "letter"), "the letter row");
     pty_send_str(s, "q");
-    ASSERT_WAIT_FOR(s, "Restart the whole service", 3000);
+    ASSERT_WAIT_FOR(s, "Restart the whole service", TEST_NO_LIMIT);
     pty_send_str(s, "z");
     WAIT_DONE(s, "done: Zip");
     pty_close(s);
@@ -141,7 +141,7 @@ static void test_narrow_width(void) {
     PtySession *s = start(40);
     ASSERT(s != NULL, "start");
     pty_send_str(s, "-");
-    ASSERT_WAIT_FOR(s, "Actions", 3000);
+    ASSERT_WAIT_FOR(s, "Actions", TEST_NO_LIMIT);
     ASSERT(pty_screen_contains(s, "…"), "the long entry ends with an ellipsis");
     ASSERT(!pty_screen_contains(s, "workers"), "and is cut");
     int r = -1, c = -1;
@@ -162,9 +162,9 @@ static void test_narrow_width(void) {
     ASSERT(pty_screen_contains(s, "t     Restart"), "the long entry's letter and the start of its name");
     ASSERT_EQ_INT(pty_cell_fg(s, r + 2, c + 4), PTY_FG_CYAN, "the letter keeps the accent colour");
     pty_send_str(s, "t");
-    ASSERT_WAIT_FOR(s, "Restart Alpha?", 3000);
+    ASSERT_WAIT_FOR(s, "Restart Alpha?", TEST_NO_LIMIT);
     pty_send_str(s, "y");
-    ASSERT_WAIT_FOR(s, "done: Restart the whole", 3000);
+    ASSERT_WAIT_FOR(s, "done: Restart the whole", TEST_NO_LIMIT);
     pty_close(s);
 }
 
@@ -176,5 +176,5 @@ static const TestCase tests[] = {
 };
 
 int main(int argc, char **argv) {
-    return RUN_SUITE("quick", tests, 40, 120);
+    return RUN_SUITE("quick", tests, 40);
 }

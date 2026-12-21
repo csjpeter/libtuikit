@@ -569,17 +569,17 @@ static void cap_mddoc(void) {
 }
 
 int main(void) {
-    cap_history();
-    cap_lineedit();
-    cap_textedit();
-    cap_textview();
-    cap_listview();
-    cap_tree();
-    cap_histview();
-    cap_cmdline();
-    cap_mdview();
-    cap_mddoc();
-    cap_htmlrender();
-    cap_sgrview();
+    CAP_RUN(cap_history);
+    CAP_RUN(cap_lineedit);
+    CAP_RUN(cap_textedit);
+    CAP_RUN(cap_textview);
+    CAP_RUN(cap_listview);
+    CAP_RUN(cap_tree);
+    CAP_RUN(cap_histview);
+    CAP_RUN(cap_cmdline);
+    CAP_RUN(cap_mdview);
+    CAP_RUN(cap_mddoc);
+    CAP_RUN(cap_htmlrender);
+    CAP_RUN(cap_sgrview);
     return cap_finish("cap-edit");
 }

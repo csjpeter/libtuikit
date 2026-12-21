@@ -142,7 +142,7 @@ static void test_write_fd_nonblocking_full_pipe(void) {
     if (pid == 0) {
         close(p[1]);
         /* Read only once the writer has met a full pipe and waits on it. */
-        if (test_wait_asleep(writer, 5000) != 0) _exit(2);
+        if (test_wait_asleep(writer) != 0) _exit(2);
         size_t total = 0;
         char buf[4096];
         ssize_t n;
@@ -185,5 +185,5 @@ static const TestCase tests[] = {
 };
 
 int main(int argc, char **argv) {
-    return RUN_SUITE("buf", tests, 40, 30);
+    return RUN_SUITE("buf", tests, 40);
 }

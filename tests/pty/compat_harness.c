@@ -240,7 +240,7 @@ static int mode_read_key(void) {
     printf("READY\r\n");
     fflush(stdout);
     for (int i = 0; i < 64; i++) {
-        if (tui_tty_wait(STDIN_FILENO, 3000) <= 0) {
+        if (tui_tty_wait(STDIN_FILENO, -1) <= 0) {
             printf("TIMEOUT\r\n");
             break;
         }
@@ -261,10 +261,10 @@ static int mode_read_key(void) {
     return 0;
 }
 
-static int mode_wait_key(void) {
+static int mode_wait_key(int timeout_ms) {
     printf("READY\n");
     fflush(stdout);
-    int rc = tui_tty_wait(STDIN_FILENO, 3000);
+    int rc = tui_tty_wait(STDIN_FILENO, timeout_ms);
     printf("WAIT_KEY:%s\n", rc > 0 ? "READY" : rc == 0 ? "TIMEOUT" : "INTR");
     fflush(stdout);
     return 0;
@@ -281,7 +281,7 @@ int main(int argc, char **argv) {
     if (!strcmp(m, "password")) return mode_password(argc > 2 ? 2048 : 64, 0);
     if (!strcmp(m, "password_then_echo")) return mode_password(64, 1);
     if (!strcmp(m, "read_key")) return mode_read_key();
-    if (!strcmp(m, "wait_key")) return mode_wait_key();
+    if (!strcmp(m, "wait_key")) return mode_wait_key(argc > 2 ? atoi(argv[2]) : -1);
     fprintf(stderr, "unknown mode: %s\n", m);
     return 2;
 }

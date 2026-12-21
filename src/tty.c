@@ -181,9 +181,8 @@ int tui_tty_read_key(int fd, tui_event *ev) {
             /* Something incomplete is held: wait at most the ESC delay
              * for the rest of it. */
             struct pollfd pfd = { .fd = fd, .events = POLLIN, .revents = 0 };
-            int64_t now = tui__now_ms();
-            if (pending_since < 0) pending_since = now;
-            int wait = tui__esc_wait(now, pending_since, TUI_ESC_DELAY_DEFAULT, -1);
+            if (pending_since < 0) pending_since = tui__now_ms();
+            int wait = tui__wait_ms(pending_since, TUI_ESC_DELAY_DEFAULT, -1);
             int pr = wait == TUI__ESC_EXPIRED ? 0 : poll(&pfd, 1, wait);
             if (pr < 0) {
                 if (errno == EINTR) continue;
