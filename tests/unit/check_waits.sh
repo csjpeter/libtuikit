@@ -44,7 +44,8 @@ scan() {
                 next
             }
             /(^|[^A-Za-z0-9_])(sleep|usleep|nanosleep|clock_nanosleep) *\(/ { print f ":" NR ": a sleep" }
-            /(pty_wait_[a-z_]+|ASSERT_WAIT_[A-Z_]+|ASSERT_EXIT_STATUS|test_wait_[a-z]+|cap_wait_for|tpair_read_until) *\(.*, *[0-9][0-9][0-9]+\)/ { print f ":" NR ": a limit at a wait" }
+            { call = $0; gsub(/PTY_REGION\([^)]*\)/, "REGION", call) }   # a width is no limit
+            call ~ /(pty_wait_[a-z_]+|ASSERT_WAIT_[A-Z_]+|ASSERT_EXIT_STATUS|test_wait_[a-z]+|cap_wait_for|tpair_read_until) *\(.*, *[0-9][0-9][0-9]+\)/ { print f ":" NR ": a limit at a wait" }
             /wait_for_quiet|wait_quiet/ { print f ":" NR ": a wait for a quiet machine" }
             /for *\(.*< *[0-9][0-9]+/ { loop = NR }
             loop && NR - loop <= 3 && /(^|[^A-Za-z0-9_])(poll|select|usleep|nanosleep) *\(/ {
@@ -57,13 +58,14 @@ scan() {
 mkdir -p "$FIX/unit"
 printf 'void f(void) {\n    usleep(1000);\n}\n' > "$FIX/unit/planted.c"
 printf 'void g(void) {\n    for (int i = 0; i < 500; i++) {\n        poll(0, 0, 10);\n    }\n}\n' > "$FIX/unit/loop.c"
-printf 'void h(void) {\n    pty_wait_for(s, "x", 3000);\n    wait_for_quiet_machine("x");\n}\n' > "$FIX/unit/limit.c"
+printf 'void h(void) {\n    pty_wait_for(s, "x", 3000);\n    wait_for_quiet_machine("x");\n    ASSERT_WAIT_REGION(s, PTY_REGION(0, 0, 1, 200), row, TEST_NO_LIMIT);\n}\n' > "$FIX/unit/limit.c"
 found="$(scan "$FIX")"
 grep -q '^unit/limit.c:2: a limit at a wait$' <<< "$found" && pass "a planted limit is found" || fail "planted limit missed: $found"
 grep -q '^unit/limit.c:3: a wait for a quiet machine$' <<< "$found" && pass "a planted quiet wait is found" || fail "planted quiet wait missed: $found"
 grep -q '^unit/planted.c:2: a sleep$' <<< "$found" && pass "a planted usleep is found" || fail "planted usleep missed: $found"
 grep -q '^unit/loop.c:2: a counted poll loop$' <<< "$found" && pass "a planted counted loop is found" || fail "planted loop missed: $found"
 
+grep -q '^unit/limit.c:4:' <<< "$found" && fail "a region width taken for a limit: $found" || pass "a region width is no limit"
 found="$(scan "$SRC/tests")"
 [ -z "$found" ] && pass "no wait outside the helpers" || fail "waits outside the helpers (use tests/common/wait.h):
 $found"
