@@ -724,17 +724,13 @@ static void test_tty_failures(void) {
     ASSERT(m.c_lflag & ICANON, "masked: canonical mode back on");
     sigaction(SIGINT, NULL, &now);
     ASSERT(now.sa_handler == SIG_DFL, "masked: no handler left behind");
-    {
-        pid_t typist = tpair_type_when_raw(&t, "a");
-        fault_arm(F_READ, 0, 1, EBADF);
-        ASSERT_EQ_INT(tui_tty_read_password_masked(t.slave, t.slave, NULL, pw, sizeof(pw)), -1,
-                      "masked: read error");
-        ASSERT_EQ_INT(errno, EBADF, "masked: the error of read");
-        fault_reset();
-        int st = 0;
-        waitpid(typist, &st, 0);
-        tcflush(t.slave, TCIFLUSH);
-    }
+    /* The read fails at once: nobody has to type. */
+    fault_arm(F_READ, 0, 1, EBADF);
+    ASSERT_EQ_INT(tui_tty_read_password_masked(t.slave, t.slave, NULL, pw, sizeof(pw)), -1,
+                  "masked: read error");
+    ASSERT_EQ_INT(errno, EBADF, "masked: the error of read");
+    fault_reset();
+    tcflush(t.slave, TCIFLUSH);
     static const struct { const char *keys; int skip; const char *what; } echo[] = {
         { "a",      0, "the mask of a character" },
         { "a\x7f",  1, "the erasure by Backspace" },
@@ -824,25 +820,25 @@ static void test_term_runtime_failures(void) {
 
     fault_arm(F_POLL, 0, 1, EBADF);
     errno = 0;
-    ASSERT_EQ_INT(tui_term_wait(term, 100, NULL, 0, &ev), -1, "wait: poll error");
+    ASSERT_EQ_INT(tui_term_wait(term, -1, NULL, 0, &ev), -1, "wait: poll error");
     ASSERT_EQ_INT(errno, EBADF, "errno");
     fault_reset();
     fault_arm(F_POLL, 0, 1, EINTR);
-    ASSERT_EQ_INT(tui_term_wait(term, 30, NULL, 0, &ev), 0, "wait: EINTR retried to the timeout");
+    ASSERT_EQ_INT(tui_term_wait(term, 0, NULL, 0, &ev), 0, "wait: EINTR retried to the timeout");
     fault_reset();
     tpair_type(&t, "k");
     fault_arm(F_READ, 0, 1, EAGAIN);
-    ASSERT_EQ_INT(tui_term_wait(term, 1000, NULL, 0, &ev), 1, "wait: EAGAIN retried");
+    ASSERT_EQ_INT(tui_term_wait(term, -1, NULL, 0, &ev), 1, "wait: EAGAIN retried");
     ASSERT(TUI_EV_IS_CHAR(&ev, 'k'), "the key");
     fault_reset();
     tpair_type(&t, "k");
     fault_arm(F_READ, 0, 1, EBADF);
-    ASSERT_EQ_INT(tui_term_wait(term, 1000, NULL, 0, &ev), -1, "wait: read error");
+    ASSERT_EQ_INT(tui_term_wait(term, -1, NULL, 0, &ev), -1, "wait: read error");
     fault_reset();
-    ASSERT_EQ_INT(tui_term_wait(term, 1000, NULL, 0, &ev), 1, "the key is still there");
+    ASSERT_EQ_INT(tui_term_wait(term, -1, NULL, 0, &ev), 1, "the key is still there");
     tpair_type(&t, "k");
     fault_arm(F_READ, 0, 1, EIO);
-    ASSERT_EQ_INT(tui_term_wait(term, 1000, NULL, 0, &ev), 1, "wait: EIO");
+    ASSERT_EQ_INT(tui_term_wait(term, -1, NULL, 0, &ev), 1, "wait: EIO");
     ASSERT_EQ_INT(ev.type, TUI_EV_HANGUP, "is a hang-up");
     fault_reset();
     tui_term_close(term);
@@ -892,7 +888,7 @@ static void test_term_runtime_failures(void) {
     term = tui_term_open(&o);
     ASSERT(term != NULL, "open on a duplicate");
     close(fd);
-    ASSERT_EQ_INT(tui_term_wait(term, 1000, NULL, 0, &ev), 1, "an event");
+    ASSERT_EQ_INT(tui_term_wait(term, -1, NULL, 0, &ev), 1, "an event");
     ASSERT_EQ_INT(ev.type, TUI_EV_HANGUP, "POLLNVAL is a hang-up");
     tui_term_close(term);
     ASSERT(tpair_drain(&t, drain, sizeof(drain)) >= 0, "terminal drained");
@@ -938,7 +934,7 @@ static void test_password_sigint(void) {
         exit(3);
     }
     char seen[128];
-    ASSERT(tpair_read_until(&t, "Password: ", seen, sizeof(seen), 3000) == 0, "prompt");
+    ASSERT(tpair_read_until(&t, "Password: ", seen, sizeof(seen)) == 0, "prompt");
     tpair_type(&t, "hun");
     kill(pid, SIGINT);
     int st = 0;
@@ -1024,40 +1020,7 @@ static void test_cmdline_register_failures(void) {
     tui_cmdline_free(&cl);
 }
 
-/* The quiet-machine check of the test kit, with a load of our own. */
-static double falling_load(void *arg) {
-    double *load = arg;
-    double now = *load;
-    *load -= 1;
-    return now;
-}
-
-static void test_quiet_machine_wait(void) {
-    char *text = NULL;
-    size_t len = 0;
-    FILE *log = open_memstream(&text, &len);
-    ASSERT(log != NULL, "a log in memory");
-    double load = 4;
-    ASSERT_EQ_INT(test_wait_quiet("x", falling_load, &load, 2.5, 5000, log), 0, "the load falls");
-    fflush(log);
-    ASSERT(strstr(text, "waiting for a quiet machine before x: load 4.00, wanted below 2.50"), "start line");
-    ASSERT(strstr(text, "quiet after 0 s: load 2.00, going on"), "end line");
-    load = 1000;
-    ASSERT_EQ_INT(test_wait_quiet("y", falling_load, &load, 2.5, 30, log), -1, "the bound");
-    fflush(log);
-    ASSERT(strstr(text, "machine overloaded: load "), "says overloaded");
-    size_t before = len;
-    load = 0;
-    ASSERT_EQ_INT(test_wait_quiet("z", falling_load, &load, 2.5, 30, log), 0, "already quiet");
-    fflush(log);
-    ASSERT_EQ_INT((int)len, (int)before, "no line without a wait");
-    fclose(log);
-    free(text);
-    ASSERT(test_read_load(NULL) >= 0, "the real load is read");
-}
-
 static const TestCase tests[] = {
-    TEST_CASE(test_quiet_machine_wait),
     TEST_CASE(test_cmdline_register_failures),
     TEST_CASE(test_buf_failures),
     TEST_CASE(test_screen_failures),
@@ -1082,5 +1045,5 @@ static const TestCase tests[] = {
 };
 
 int main(int argc, char **argv) {
-    return RUN_SUITE("faults", tests, 150, 60);
+    return RUN_SUITE("faults", tests, 150);
 }

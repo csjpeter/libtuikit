@@ -503,5 +503,5 @@ static const TestCase tests[] = {
 };
 
 int main(int argc, char **argv) {
-    return RUN_SUITE("htmlrender", tests, 200, 60);
+    return RUN_SUITE("htmlrender", tests, 200);
 }

@@ -21,11 +21,9 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <pty.h>
-#include <stdint.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <termios.h>
-#include <time.h>
 #include <unistd.h>
 
 #include "wait.h"
@@ -81,33 +79,38 @@ static inline void tpair_type(TPair *p, const char *s) {
  * started reading.  Typed earlier, the line discipline would echo the keys
  * and act on Ctrl-C itself.  Returns the child's pid, -1 on failure; the
  * child exits 1 if raw mode never came. */
+typedef struct {
+    int slave;
+    pid_t parent;
+} tpair_raw_wait;
+
 static inline int tpair_is_raw(void *p) {
+    const tpair_raw_wait *w = p;
+    if (getppid() != w->parent) return -1;      /* the test is gone */
     struct termios t;
-    return tcgetattr(((TPair *)p)->slave, &t) == 0 && !(t.c_lflag & ICANON);
+    return tcgetattr(w->slave, &t) == 0 && !(t.c_lflag & ICANON);
 }
 
 static inline pid_t tpair_type_when_raw(TPair *p, const char *s) {
+    tpair_raw_wait w = { p->slave, getpid() };
     pid_t pid = fork();
     if (pid != 0) return pid;
-    if (test_wait_for(tpair_is_raw, p, 5000) != 0) _exit(1);
+    if (test_wait_for(tpair_is_raw, &w) != 0) _exit(1);
     tpair_type(p, s);
     _exit(0);
 }
 
-/* Reads what was written to the terminal until @p needle appears or the
- * timeout passes; @p buf receives everything read (NUL-terminated,
- * truncated to @p size).  0 when found, -1 otherwise. */
+/* Reads what was written to the terminal until @p needle appears; @p buf
+ * receives everything read (NUL-terminated, truncated to @p size).  0 when
+ * found, -1 when the output ended first. */
 static inline int tpair_read_until(TPair *p, const char *needle, char *buf,
-                                   size_t size, int timeout_ms) {
+                                   size_t size) {
     size_t len = 0;
     buf[0] = '\0';
-    int64_t until = test_now_ms() + timeout_ms;
     for (;;) {
         if (strstr(buf, needle)) return 0;
-        int64_t left = until - test_now_ms();
-        if (left <= 0) return -1;
         struct pollfd pfd = { .fd = p->master, .events = POLLIN, .revents = 0 };
-        int r = poll(&pfd, 1, (int)left);
+        int r = poll(&pfd, 1, -1);
         if (r < 0 && errno == EINTR) continue;
         if (r <= 0) return -1;
         char tmp[512];
@@ -120,6 +123,8 @@ static inline int tpair_read_until(TPair *p, const char *needle, char *buf,
         buf[len] = '\0';
     }
 }
+#define tpair_read_until(p, needle, buf, size) \
+    TEST_WAIT_("the output " #needle, (tpair_read_until)(p, needle, buf, size))
 
 /* Everything written to the terminal so far, without waiting for silence:
  * writes a mark of its own behind it and reads until the mark.  The kernel
@@ -131,7 +136,7 @@ static inline int tpair_drain(TPair *p, char *buf, size_t size) {
     char all[16384];
     buf[0] = '\0';
     if (write(p->slave, mark, sizeof(mark) - 1) != (ssize_t)(sizeof(mark) - 1)) return -1;
-    if (tpair_read_until(p, mark, all, sizeof(all), 5000) != 0) return -1;
+    if (tpair_read_until(p, mark, all, sizeof(all)) != 0) return -1;
     size_t len = (size_t)(strstr(all, mark) - all);
     if (len + 1 > size) len = size - 1;
     memcpy(buf, all, len);

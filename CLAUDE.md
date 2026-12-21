@@ -69,8 +69,12 @@ environment is read through `tui__getenv()` alone.
 - `tests/unit/test_compat.c` and `tests/pty/test_compat_pty.c` carry
   email-cli's and tg-cli's terminal tests over; a change that breaks one
   takes a capability away from them.
-- Tests wait with `tests/common/wait.h` only (`check-waits` fails on a sleep or a counted loop elsewhere);
-  a section that measures time starts with `wait_for_quiet_machine()`. Terminal output is read with `tpair_drain()` or `tpair_read_until()`, never until silence. `manage.sh` kills a queued item that is silent past its idle limit (`item_idle`; a longer value has its reason there).
+- Tests do not depend on time (`policies/test-strategies-model.md`). They wait with `tests/common/wait.h`, or
+  libptytest with `TEST_NO_LIMIT`: no number at a wait, one hang limit of 300 s per test, which names the wait
+  (`check-waits` fails on a sleep, a counted loop, a limit at a wait or a wait for a quiet machine). A rule about
+  time of the library asks `src/timecheck.c`, which a unit test replaces (`tests/common/timecheck_mock.h`); no test
+  measures a duration. Terminal output is read with `tpair_drain()` or `tpair_read_until()`, never until silence.
+  `manage.sh` kills a queued item that is silent past `ITEM_IDLE_S`, above the hang limit.
 - Source, comments and documentation are in English. C11, libc only.
 - **The owner's private domain is in no file** (`policies/private-names-model.md`;
   `check-private-names` fails on it). Packaging contact is the commit identity.

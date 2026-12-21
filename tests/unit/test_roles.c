@@ -578,5 +578,5 @@ static const TestCase tests[] = {
 int main(int argc, char **argv) {
     (void)argc;
     (void)argv;
-    return RUN_SUITE("roles", tests, 20, 60);
+    return RUN_SUITE("roles", tests, 20);
 }

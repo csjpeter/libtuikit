@@ -621,7 +621,7 @@ static void cap_filechooser(void) {
     tui_filechooser fc;
     CHECK_INT(tui_filechooser_open(&fc, NULL, TUI_FC_OPEN, root, NULL), 0, "filechooser open");
     CHECK(fc.notify_fd >= 0, "a descriptor to wait on");
-    CHECK_INT(cap_wait_for(cap_read_taken_in, &fc, 5000), 0, "the read is taken in");
+    CHECK_INT(cap_wait_for(cap_read_taken_in, &fc), 0, "the read is taken in");
     CHECK_INT(tui_filechooser_loading(&fc), 0, "the background read ended");
     char want[300];
     snprintf(want, sizeof want, "%s/", root);
@@ -659,7 +659,7 @@ static void cap_filechooser(void) {
     CHECK_INT(tui_filechooser_handle(&fc, &ev), TUI_FC_CANCELLED, "Esc cancels");
     tui_filechooser_free(&fc);
     CHECK_INT(tui_filechooser_open(&fc, NULL, TUI_FC_DIR, root, NULL), 0, "directory mode");
-    CHECK_INT(cap_wait_for(cap_read_taken_in, &fc, 5000), 0, "the read is taken in");
+    CHECK_INT(cap_wait_for(cap_read_taken_in, &fc), 0, "the read is taken in");
     ev = cap_ev("\r");
     CHECK_INT(tui_filechooser_handle(&fc, &ev), TUI_FC_OK, "Enter on the directory shown chooses it");
     CHECK_STR(fc.path, root, "the directory");
@@ -1099,19 +1099,19 @@ static void cap_viewdoc_more(void) {
 }
 
 int main(void) {
-    cap_table();
-    cap_header();
-    cap_statusline();
-    cap_tabrow();
-    cap_yesno();
-    cap_viewdoc();
-    cap_viewdoc_more();
-    cap_menu();
-    cap_dialog();
-    cap_fieldset();
-    cap_form_buttons();
-    cap_settingdialog();
-    cap_filechooser();
-    cap_actions();
+    CAP_RUN(cap_table);
+    CAP_RUN(cap_header);
+    CAP_RUN(cap_statusline);
+    CAP_RUN(cap_tabrow);
+    CAP_RUN(cap_yesno);
+    CAP_RUN(cap_viewdoc);
+    CAP_RUN(cap_viewdoc_more);
+    CAP_RUN(cap_menu);
+    CAP_RUN(cap_dialog);
+    CAP_RUN(cap_fieldset);
+    CAP_RUN(cap_form_buttons);
+    CAP_RUN(cap_settingdialog);
+    CAP_RUN(cap_filechooser);
+    CAP_RUN(cap_actions);
     return cap_finish("cap-widgets");
 }

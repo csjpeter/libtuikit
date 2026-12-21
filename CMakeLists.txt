@@ -149,6 +149,7 @@ set(TUIKIT_SOURCES
     src/textedit.c
     src/textview.c
     src/tty.c
+    src/timecheck.c
     src/version.c
     src/width_table.c)
 

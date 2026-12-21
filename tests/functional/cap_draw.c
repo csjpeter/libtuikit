@@ -313,11 +313,11 @@ static void cap_screen_colors(void) {
 }
 
 int main(void) {
-    cap_scheme();
-    cap_screen();
-    cap_screen_colors();
-    cap_rect();
-    cap_style();
-    cap_canvas();
+    CAP_RUN(cap_scheme);
+    CAP_RUN(cap_screen);
+    CAP_RUN(cap_screen_colors);
+    CAP_RUN(cap_rect);
+    CAP_RUN(cap_style);
+    CAP_RUN(cap_canvas);
     return cap_finish("cap-draw");
 }

@@ -46,7 +46,7 @@ static const PtyStyleKey g_legend[] = {
 
 #define SCREEN(s, ...) do { \
     const char *const _w[] = { __VA_ARGS__, NULL }; \
-    ASSERT_WAIT_SCREEN(s, _w, 5000); \
+    ASSERT_WAIT_SCREEN(s, _w, TEST_NO_LIMIT); \
 } while (0)
 
 #define STATUS(c, l, r) "calls=" #c " last=" #l " reloads=" #r
@@ -74,7 +74,7 @@ static void fill_rows(int sel) {
     fill_rows(sel); \
     const char *const _w[] = { " History", status, "", HEAD, g_rows[0], g_rows[1], g_rows[2], \
                                g_rows[3], g_rows[4], NULL }; \
-    ASSERT_WAIT_SCREEN(s, _w, 5000); \
+    ASSERT_WAIT_SCREEN(s, _w, TEST_NO_LIMIT); \
 } while (0)
 
 /* The rows, the markers, the colours of the header, the selection and the notes. */
@@ -101,14 +101,14 @@ static void test_scrolling(void) {
     ASSERT(s != NULL, "start");
     FULL(s, STATUS(0, 0, 0), 0);
     pty_send_str(s, "jj");
-    ASSERT_WAIT_FOR(s, "> 2026-10-21 10:05", 2000);
+    ASSERT_WAIT_FOR(s, "> 2026-10-21 10:05", TEST_NO_LIMIT);
     const char *const sel[] = { "STTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT", NULL };
     ASSERT_REGION_STYLE(s, PTY_REGION(6, 0, 1, 80), sel, g_legend);
     pty_send_str(s, "G");
-    ASSERT_WAIT_FOR(s, "> 2026-10-21 10:03", 2000);
+    ASSERT_WAIT_FOR(s, "> 2026-10-21 10:03", TEST_NO_LIMIT);
     ASSERT_REGION_STYLE(s, PTY_REGION(8, 0, 1, 80), sel, g_legend);
     pty_send_str(s, "g");
-    ASSERT_WAIT_FOR(s, "> 2026-10-21 10:07", 2000);
+    ASSERT_WAIT_FOR(s, "> 2026-10-21 10:07", TEST_NO_LIMIT);
     ASSERT_REGION_STYLE(s, PTY_REGION(4, 0, 1, 80), sel, g_legend);
     pty_close(s);
 }
@@ -119,19 +119,19 @@ static void test_revert_answered_no(void) {
     ASSERT(s != NULL, "start");
     FULL(s, STATUS(0, 0, 0), 0);
     pty_send_key(s, PTY_KEY_ENTER);
-    ASSERT_WAIT_FOR(s, "Revert step 5 (set, status): status becomes \"OPEN\"?", 3000);
-    ASSERT_WAIT_FOR(s, "No", 1000);
+    ASSERT_WAIT_FOR(s, "Revert step 5 (set, status): status becomes \"OPEN\"?", TEST_NO_LIMIT);
+    ASSERT_WAIT_FOR(s, "No", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_ENTER);                         /* the default: No */
-    ASSERT_WAIT_GONE(s, "Revert step 5", 2000);
+    ASSERT_WAIT_GONE(s, "Revert step 5");
     FULL(s, STATUS(0, 0, 0), 0);
     pty_send_key(s, PTY_KEY_ENTER);
-    ASSERT_WAIT_FOR(s, "Revert step 5", 3000);
+    ASSERT_WAIT_FOR(s, "Revert step 5", TEST_NO_LIMIT);
     pty_send_str(s, "n");
-    ASSERT_WAIT_GONE(s, "Revert step 5", 2000);
+    ASSERT_WAIT_GONE(s, "Revert step 5");
     pty_send_key(s, PTY_KEY_ENTER);
-    ASSERT_WAIT_FOR(s, "Revert step 5", 3000);
+    ASSERT_WAIT_FOR(s, "Revert step 5", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_ESC);
-    ASSERT_WAIT_GONE(s, "Revert step 5", 2000);
+    ASSERT_WAIT_GONE(s, "Revert step 5");
     FULL(s, STATUS(0, 0, 0), 0);
     ASSERT_EQ_INT(pty_screen_contains(s, "reverted"), 0, "nothing was reverted");
     pty_close(s);
@@ -144,10 +144,10 @@ static void test_revert_answered_yes(void) {
     FULL(s, STATUS(0, 0, 0), 0);
     pty_send_str(s, "j");
     pty_send_key(s, PTY_KEY_ENTER);
-    ASSERT_WAIT_FOR(s, "Revert step 4 (revert, title): title becomes \"New\"?", 3000);
+    ASSERT_WAIT_FOR(s, "Revert step 4 (revert, title): title becomes \"New\"?", TEST_NO_LIMIT);
     pty_send_str(s, "y");
-    ASSERT_WAIT_FOR(s, STATUS(1, 4, 1), 3000);
-    ASSERT_WAIT_FOR(s, "reverted step 4", 2000);
+    ASSERT_WAIT_FOR(s, STATUS(1, 4, 1), TEST_NO_LIMIT);
+    ASSERT_WAIT_FOR(s, "reverted step 4", TEST_NO_LIMIT);
     const char *const ok[] = { "OOOOOOOOOOOOOOO", NULL };
     ASSERT_REGION_STYLE(s, PTY_REGION(23, 0, 1, 15), ok, g_legend);
     pty_close(s);
@@ -159,12 +159,12 @@ static void test_menu_revert(void) {
     ASSERT(s != NULL, "start");
     FULL(s, STATUS(0, 0, 0), 0);
     pty_send_str(s, "jj-");
-    ASSERT_WAIT_FOR(s, "Actions", 3000);
-    ASSERT_WAIT_FOR(s, "Revert", 1000);
+    ASSERT_WAIT_FOR(s, "Actions", TEST_NO_LIMIT);
+    ASSERT_WAIT_FOR(s, "Revert", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_ENTER);
-    ASSERT_WAIT_FOR(s, "Revert step 3 (set, title): title becomes \"Old\"?", 3000);
+    ASSERT_WAIT_FOR(s, "Revert step 3 (set, title): title becomes \"Old\"?", TEST_NO_LIMIT);
     pty_send_str(s, "y");
-    ASSERT_WAIT_FOR(s, STATUS(1, 3, 1), 3000);
+    ASSERT_WAIT_FOR(s, STATUS(1, 3, 1), TEST_NO_LIMIT);
     pty_close(s);
 }
 
@@ -175,14 +175,14 @@ static void test_refusal_line(void) {
     FULL(s, STATUS(0, 0, 0), 0);
     pty_send_str(s, "G");
     pty_send_key(s, PTY_KEY_ENTER);
-    ASSERT_WAIT_FOR(s, "Revert step 1 (set, priority)", 3000);
+    ASSERT_WAIT_FOR(s, "Revert step 1 (set, priority)", TEST_NO_LIMIT);
     pty_send_str(s, "y");
-    ASSERT_WAIT_FOR(s, STATUS(1, 1, 0), 3000);
-    ASSERT_WAIT_FOR(s, "step 1 was overtaken by a later change, not yours", 2000);
+    ASSERT_WAIT_FOR(s, STATUS(1, 1, 0), TEST_NO_LIMIT);
+    ASSERT_WAIT_FOR(s, "step 1 was overtaken by a later change, not yours", TEST_NO_LIMIT);
     const char *const err[] = { "RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR", NULL };
     ASSERT_REGION_STYLE(s, PTY_REGION(23, 0, 1, 49), err, g_legend);
     pty_send_str(s, "k");                                   /* the next key clears it */
-    ASSERT_WAIT_GONE(s, "overtaken", 2000);
+    ASSERT_WAIT_GONE(s, "overtaken");
     pty_close(s);
 }
 
@@ -193,15 +193,15 @@ static void test_not_revertable(void) {
     FULL(s, STATUS(0, 0, 0), 0);
     pty_send_str(s, "jjj");
     pty_send_key(s, PTY_KEY_ENTER);
-    ASSERT_WAIT_FOR(s, "step 2 is not revertable", 2000);
+    ASSERT_WAIT_FOR(s, "step 2 is not revertable", TEST_NO_LIMIT);
     ASSERT_EQ_INT(pty_screen_contains(s, "Revert step"), 0, "no dialog");
     pty_send_str(s, "kj");                                  /* a key clears the notice */
     pty_send_str(s, "-");
-    ASSERT_WAIT_FOR(s, "step 2 is not revertable", 2000);
-    ASSERT_WAIT_GONE(s, "Actions", 1000);
-    ASSERT_WAIT_GONE(s, "Revert step", 1000);
+    ASSERT_WAIT_FOR(s, "step 2 is not revertable", TEST_NO_LIMIT);
+    ASSERT_WAIT_GONE(s, "Actions");
+    ASSERT_WAIT_GONE(s, "Revert step");
     pty_send_str(s, "y");
-    ASSERT_WAIT_FOR(s, STATUS(0, 0, 0), 1000);
+    ASSERT_WAIT_FOR(s, STATUS(0, 0, 0), TEST_NO_LIMIT);
     pty_close(s);
 }
 
@@ -209,11 +209,11 @@ static void test_not_revertable(void) {
 static void test_recent_mode(void) {
     PtySession *s = start("recent");
     ASSERT(s != NULL, "start");
-    ASSERT_WAIT_FOR(s, "  Time             Who    Operation Object   Thing  Old    New    Note", 3000);
-    ASSERT_WAIT_FOR(s, "> 2026-10-21 10:07 ann    set       TUI-9    status OPEN   DONE", 1000);
-    ASSERT_WAIT_FOR(s, "  2026-10-21 10:06 bob    revert    TUI-9    title  New    Old    reverts 3", 1000);
+    ASSERT_WAIT_FOR(s, "  Time             Who    Operation Object   Thing  Old    New    Note", TEST_NO_LIMIT);
+    ASSERT_WAIT_FOR(s, "> 2026-10-21 10:07 ann    set       TUI-9    status OPEN   DONE", TEST_NO_LIMIT);
+    ASSERT_WAIT_FOR(s, "  2026-10-21 10:06 bob    revert    TUI-9    title  New    Old    reverts 3", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_ENTER);
-    ASSERT_WAIT_FOR(s, "Revert step 5 (set, status of TUI-9)", 3000);
+    ASSERT_WAIT_FOR(s, "Revert step 5 (set, status of TUI-9)", TEST_NO_LIMIT);
     pty_close(s);
 }
 
@@ -223,13 +223,13 @@ static void test_help_and_back(void) {
     ASSERT(s != NULL, "start");
     FULL(s, STATUS(0, 0, 0), 0);
     pty_send_str(s, "?");
-    ASSERT_WAIT_FOR(s, "History shortcuts", 3000);
-    ASSERT_WAIT_FOR(s, "Revert step", 1000);
-    ASSERT_WAIT_FOR(s, "Back", 1000);
+    ASSERT_WAIT_FOR(s, "History shortcuts", TEST_NO_LIMIT);
+    ASSERT_WAIT_FOR(s, "Revert step", TEST_NO_LIMIT);
+    ASSERT_WAIT_FOR(s, "Back", TEST_NO_LIMIT);
     pty_send_str(s, "q");
-    ASSERT_WAIT_GONE(s, "History shortcuts", 2000);
+    ASSERT_WAIT_GONE(s, "History shortcuts");
     pty_send_str(s, "q");
-    ASSERT_WAIT_FOR(s, "back", 2000);
+    ASSERT_WAIT_FOR(s, "back", TEST_NO_LIMIT);
     pty_close(s);
 }
 
@@ -264,9 +264,9 @@ static void test_esc_and_quit(void) {
     ASSERT(s != NULL, "start");
     FULL(s, STATUS(0, 0, 0), 0);
     pty_send_key(s, PTY_KEY_ESC);
-    ASSERT_WAIT_FOR(s, "back", 2000);
+    ASSERT_WAIT_FOR(s, "back", TEST_NO_LIMIT);
     pty_send_str(s, "\x03");
-    ASSERT_EQ_INT(pty_wait_exit(s, 3000), 0, "ctrl-c quits");
+    ASSERT_EQ_INT(pty_wait_exit(s, TEST_NO_LIMIT), 0, "ctrl-c quits");
     pty_close(s);
 }
 
@@ -286,5 +286,5 @@ static const TestCase tests[] = {
 };
 
 int main(int argc, char **argv) {
-    return RUN_SUITE("histview-pty", tests, 60, 120);
+    return RUN_SUITE("histview-pty", tests, 60);
 }

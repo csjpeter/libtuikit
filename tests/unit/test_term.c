@@ -14,6 +14,11 @@
 
 #include "test_helpers.h"
 #include "tty_fixture.h"
+#include "timecheck_mock.h"
+#include "edge.h"
+#include "internal.h"
+
+#include <limits.h>
 #include "tuikit/term.h"
 
 #include <errno.h>
@@ -186,40 +191,44 @@ static void test_wait_keys_and_timeout(void) {
     tui_event ev;
     char name[64];
 
-    ASSERT(wait_for_quiet_machine("the wait timeout") == 0, "a quiet machine");
-    int64_t t0 = test_now_ms();
+    tc_reset();
+    tc_deadline(TC_AFTER);
     ASSERT_EQ_INT(tui_term_wait(t, 60, NULL, 0, &ev), 0, "timeout with no input");
-    ASSERT(test_now_ms() - t0 >= 55, "waited the timeout");
+    ASSERT_EQ_INT(tc_timeout(), 60, "the caller's timeout was the one waited for");
+    tc_reset();
     ASSERT_EQ_INT(tui_term_wait(t, 0, NULL, 0, &ev), 0, "zero timeout polls");
 
+    /* The time check itself: a moment long past and one far ahead. */
+    ASSERT_EQ_INT(tui__wait_ms(-1, 0, 1), 0, "a deadline long past");
+    ASSERT(tui__wait_ms(-1, 0, INT64_MAX / 2) > 0, "a deadline far ahead");
+    ASSERT_EQ_INT(tui__deadline(-1), -1, "no timeout, no deadline");
+
     tpair_type(&p, "q\x1b[1;5A\x13");
-    ASSERT_EQ_INT(tui_term_wait(t, 1000, NULL, 0, &ev), 1, "q");
+    ASSERT_EQ_INT(tui_term_wait(t, -1, NULL, 0, &ev), 1, "q");
     ASSERT(TUI_EV_IS_CHAR(&ev, 'q'), "q decoded");
-    ASSERT_EQ_INT(tui_term_wait(t, 1000, NULL, 0, &ev), 1, "Ctrl+Up");
+    ASSERT_EQ_INT(tui_term_wait(t, -1, NULL, 0, &ev), 1, "Ctrl+Up");
     ASSERT_EQ_STR(tui_event_name(&ev, name, sizeof(name)), "Ctrl+Up", "Ctrl+Up decoded");
-    ASSERT_EQ_INT(tui_term_wait(t, 1000, NULL, 0, &ev), 1, "Ctrl+S");
+    ASSERT_EQ_INT(tui_term_wait(t, -1, NULL, 0, &ev), 1, "Ctrl+S");
     ASSERT(TUI_EV_IS_CTRL(&ev, 's'), "Ctrl+S reaches the program (issue-manager BUG-208)");
 
-    /* A lone ESC: after the ESC delay, not before, not never. */
-    ASSERT(wait_for_quiet_machine("the default ESC delay") == 0, "a quiet machine");
+    /* A lone ESC is reported when the ESC delay has run out. */
+    tc_esc(TC_AFTER);
     tpair_type(&p, "\x1b");
-    t0 = test_now_ms();
     ASSERT_EQ_INT(tui_term_wait(t, -1, NULL, 0, &ev), 1, "Esc");
-    int64_t dt = test_now_ms() - t0;
     ASSERT_EQ_INT(ev.key, TUI_KEY_ESC, "Esc decoded");
-    ASSERT(dt >= 95 && dt < 1000, "Esc reported after the 100 ms ESC delay");
+    ASSERT_EQ_INT(tc_esc_delay(), TUI_ESC_DELAY_DEFAULT, "the default ESC delay");
+    tc_reset();
 
-    /* The rest of a sequence arriving within the delay completes it.  A
-     * session of its own with a delay far above any scheduling pause, so
-     * that a loaded machine cannot let the delay run out in between
-     * (the queue runs suites in parallel). */
+    /* The rest of a sequence arriving within the delay completes it: a
+     * session whose delay has no end. */
     tui_term_close(t);
-    t = open_on(&p, 0, 5000);
-    ASSERT(t != NULL, "open with a long ESC delay");
+    t = open_on(&p, 0, INT_MAX);
+    ASSERT(t != NULL, "open with an unbounded ESC delay");
     tpair_type(&p, "\x1b[");
-    ASSERT_EQ_INT(tui_term_wait(t, 20, NULL, 0, &ev), 0, "half a sequence is no event yet");
+    ASSERT(test_wait_input(p.slave, 2) == 0, "half a sequence has arrived");
+    ASSERT_EQ_INT(tui_term_wait(t, 0, NULL, 0, &ev), 0, "half a sequence is no event yet");
     tpair_type(&p, "B");
-    ASSERT_EQ_INT(tui_term_wait(t, 1000, NULL, 0, &ev), 1, "completed");
+    ASSERT_EQ_INT(tui_term_wait(t, -1, NULL, 0, &ev), 1, "completed");
     ASSERT_EQ_INT(ev.key, TUI_KEY_DOWN, "Down, not Esc");
     tui_term_close(t);
     t = open_on(&p, 0, 0);
@@ -228,12 +237,16 @@ static void test_wait_keys_and_timeout(void) {
     /* An unfinished sequence that never completes is dropped after the
      * delay, and the wait goes on to its own timeout. */
     tpair_type(&p, "\x1b[1;");
-    ASSERT(wait_for_quiet_machine("the dropped sequence") == 0, "a quiet machine");
-    t0 = test_now_ms();
+    ASSERT(test_wait_input(p.slave, 4) == 0, "the sequence has arrived");
+    tc_reset();
+    tc_esc(TC_AFTER);
+    tc_deadline(TC_AFTER);
     ASSERT_EQ_INT(tui_term_wait(t, 300, NULL, 0, &ev), 0, "dropped, then the timeout");
-    ASSERT(test_now_ms() - t0 >= 290, "waited the whole timeout");
+    ASSERT_EQ_INT(tc_esc_delay(), TUI_ESC_DELAY_DEFAULT, "the sequence was held for the delay");
+    ASSERT_EQ_INT(tc_timeout(), 300, "and the wait ran to its own timeout");
+    tc_reset();
     tpair_type(&p, "z");
-    ASSERT_EQ_INT(tui_term_wait(t, 1000, NULL, 0, &ev), 1, "the next key");
+    ASSERT_EQ_INT(tui_term_wait(t, -1, NULL, 0, &ev), 1, "the next key");
     ASSERT(TUI_EV_IS_CHAR(&ev, 'z'), "z, nothing of the dropped sequence");
 
     ASSERT_EQ_INT(tui_term_wait(NULL, 0, NULL, 0, &ev), -1, "NULL session");
@@ -249,12 +262,12 @@ static void test_custom_esc_delay(void) {
     tui_term *t = open_on(&p, 0, 25);
     ASSERT(t != NULL, "open");
     tui_event ev;
-    ASSERT(wait_for_quiet_machine("the configured ESC delay") == 0, "a quiet machine");
+    tc_reset();
+    tc_esc(TC_AFTER);
     tpair_type(&p, "\x1b");
-    int64_t t0 = test_now_ms();
     ASSERT_EQ_INT(tui_term_wait(t, -1, NULL, 0, &ev), 1, "Esc");
-    int64_t dt = test_now_ms() - t0;
-    ASSERT(dt >= 20 && dt < 95, "Esc after the configured 25 ms");
+    ASSERT_EQ_INT(tc_esc_delay(), 25, "the configured ESC delay");
+    tc_reset();
     tui_term_close(t);
     tpair_close(&p);
 }
@@ -268,11 +281,11 @@ static void test_resize_events(void) {
     tpair_resize(&p, 30, 100);
     raise(SIGWINCH);
     raise(SIGWINCH);
-    ASSERT_EQ_INT(tui_term_wait(t, 1000, NULL, 0, &ev), 1, "resize event");
+    ASSERT_EQ_INT(tui_term_wait(t, -1, NULL, 0, &ev), 1, "resize event");
     ASSERT_EQ_INT(ev.type, TUI_EV_RESIZE, "type");
     ASSERT_EQ_INT(ev.rows, 30, "new rows");
     ASSERT_EQ_INT(ev.cols, 100, "new cols");
-    ASSERT_EQ_INT(tui_term_wait(t, 50, NULL, 0, &ev), 0, "two signals, one event");
+    ASSERT_EQ_INT(tui_term_wait(t, 0, NULL, 0, &ev), 0, "two signals, one event");
 
     /* issue-manager BUG-240: a resize that arrives while the program is
      * drawing -- not waiting -- must still wake the next wait. */
@@ -287,12 +300,12 @@ static void test_resize_events(void) {
     pid_t pid = fork();
     ASSERT(pid >= 0, "fork");
     if (pid == 0) {
-        if (test_wait_asleep(waiter, 5000) != 0) _exit(1);   /* blocked in the wait */
+        if (test_wait_asleep(waiter) != 0) _exit(1);   /* blocked in the wait */
         tpair_resize(&p, 20, 60);
         kill(getppid(), SIGWINCH);
         _exit(0);
     }
-    ASSERT_EQ_INT(tui_term_wait(t, 3000, NULL, 0, &ev), 1, "woken in the wait");
+    ASSERT_EQ_INT(tui_term_wait(t, -1, NULL, 0, &ev), 1, "woken in the wait");
     ASSERT_EQ_INT(ev.type, TUI_EV_RESIZE, "type");
     ASSERT_EQ_INT(ev.cols, 60, "cols");
     waitpid(pid, NULL, 0);
@@ -301,7 +314,7 @@ static void test_resize_events(void) {
     tpair_resize(&p, 0, 0);
     raise(SIGWINCH);
     errno = 0;
-    ASSERT_EQ_INT(tui_term_wait(t, 1000, NULL, 0, &ev), -1, "unreadable size");
+    ASSERT_EQ_INT(tui_term_wait(t, -1, NULL, 0, &ev), -1, "unreadable size");
     ASSERT_EQ_INT(errno, ENOTTY, "errno");
     tui_term_close(t);
     tpair_close(&p);
@@ -324,7 +337,7 @@ static void test_resize_chains_previous_handler(void) {
     ASSERT(t != NULL, "open");
     raise(SIGWINCH);
     tui_event ev;
-    ASSERT_EQ_INT(tui_term_wait(t, 1000, NULL, 0, &ev), 1, "resize event");
+    ASSERT_EQ_INT(tui_term_wait(t, -1, NULL, 0, &ev), 1, "resize event");
     ASSERT_EQ_INT(g_own_winch, 1, "the program's own handler ran too");
     tui_term_close(t);
     struct sigaction now;
@@ -344,18 +357,18 @@ static void test_extra_fds(void) {
     ASSERT_EQ_INT(pipe(b), 0, "pipe b");
     struct pollfd extra[2] = { { .fd = a[0], .events = POLLIN }, { .fd = b[0], .events = POLLIN } };
     tui_event ev;
-    ASSERT_EQ_INT(tui_term_wait(t, 30, extra, 2, &ev), 0, "nothing ready");
+    ASSERT_EQ_INT(tui_term_wait(t, 0, extra, 2, &ev), 0, "nothing ready");
     ASSERT_EQ_INT(write(b[1], "x", 1), 1, "write b");
-    ASSERT_EQ_INT(tui_term_wait(t, 1000, extra, 2, &ev), 1, "event");
+    ASSERT_EQ_INT(tui_term_wait(t, -1, extra, 2, &ev), 1, "event");
     ASSERT_EQ_INT(ev.type, TUI_EV_FD, "type");
     ASSERT_EQ_INT(ev.fd_index, 1, "index of b");
     ASSERT(extra[1].revents & POLLIN, "revents filled in");
     /* Keys and an extra fd both ready: the key is not lost. */
     tpair_type(&p, "k");
-    ASSERT(test_wait_input(p.slave, 1, 5000) == 0, "the key has arrived");
+    ASSERT(test_wait_input(p.slave, 1) == 0, "the key has arrived");
     int got_key = 0, got_fd = 0;
     for (int i = 0; i < 2; i++) {
-        ASSERT_EQ_INT(tui_term_wait(t, 1000, extra, 2, &ev), 1, "event");
+        ASSERT_EQ_INT(tui_term_wait(t, -1, extra, 2, &ev), 1, "event");
         if (ev.type == TUI_EV_KEY && ev.cp == 'k') got_key = 1;
         if (ev.type == TUI_EV_FD) got_fd = 1;
     }
@@ -369,7 +382,7 @@ static void test_extra_fds(void) {
         many[i].events = POLLIN;
     }
     ASSERT_EQ_INT(write(fds[17][1], "y", 1), 1, "write 17");
-    ASSERT_EQ_INT(tui_term_wait(t, 1000, many, 20, &ev), 1, "event among 20");
+    ASSERT_EQ_INT(tui_term_wait(t, -1, many, 20, &ev), 1, "event among 20");
     ASSERT_EQ_INT(ev.fd_index, 17, "index 17");
     for (int i = 0; i < 20; i++) { close(fds[i][0]); close(fds[i][1]); }
     close(a[0]); close(a[1]); close(b[0]); close(b[1]);
@@ -384,7 +397,7 @@ static void test_paste(void) {
     ASSERT(t != NULL, "open");
     tui_event ev;
     tpair_type(&p, "\x1b[200~line 1\rline 2\x1b[201~");
-    ASSERT_EQ_INT(tui_term_wait(t, 1000, NULL, 0, &ev), 1, "paste");
+    ASSERT_EQ_INT(tui_term_wait(t, -1, NULL, 0, &ev), 1, "paste");
     ASSERT_EQ_INT(ev.type, TUI_EV_PASTE, "type");
     ASSERT_EQ_INT(ev.paste_len, 13, "length");
     ASSERT(memcmp(ev.paste, "line 1\rline 2", 13) == 0, "content, CR kept as text");
@@ -399,12 +412,10 @@ static void test_hangup(void) {
     ASSERT(t != NULL, "open");
     tpair_close_master(&p);
     tui_event ev;
-    ASSERT(wait_for_quiet_machine("the hang-up") == 0, "a quiet machine");
-    int64_t t0 = test_now_ms();
-    ASSERT_EQ_INT(tui_term_wait(t, 2000, NULL, 0, &ev), 1, "hang-up reported");
+    /* No timeout: only the hang-up can end the wait. */
+    ASSERT_EQ_INT(tui_term_wait(t, -1, NULL, 0, &ev), 1, "hang-up reported");
     ASSERT_EQ_INT(ev.type, TUI_EV_HANGUP, "type");
-    ASSERT(test_now_ms() - t0 < 1000, "at once, not at the timeout");
-    ASSERT_EQ_INT(tui_term_wait(t, 2000, NULL, 0, &ev), 1, "reported again");
+    ASSERT_EQ_INT(tui_term_wait(t, -1, NULL, 0, &ev), 1, "reported again");
     ASSERT_EQ_INT(ev.type, TUI_EV_HANGUP, "still hang-up, no spinning on reads");
     tui_term_close(t);
     tpair_close(&p);
@@ -575,7 +586,7 @@ static void test_sigtstp_and_continue(void) {
         if (!t) _exit(90);
         raise(SIGTSTP);
         tui_event ev;
-        int rc = tui_term_wait(t, 2000, NULL, 0, &ev);
+        int rc = tui_term_wait(t, -1, NULL, 0, &ev);
         struct termios r;
         tcgetattr(p.slave, &r);
         int ok = rc == 1 && ev.type == TUI_EV_RESIZE && !(r.c_lflag & ICANON);
@@ -616,7 +627,7 @@ static void test_sigstop_then_cont(void) {
         tui_term *t = open_on(&p, 0, 0);
         if (!t) _exit(90);
         tui_event ev;
-        int rc = tui_term_wait(t, 5000, NULL, 0, &ev);
+        int rc = tui_term_wait(t, -1, NULL, 0, &ev);
         struct termios r;
         tcgetattr(p.slave, &r);
         int ok = rc == 1 && ev.type == TUI_EV_RESIZE && !(r.c_lflag & ICANON);
@@ -624,8 +635,8 @@ static void test_sigstop_then_cont(void) {
         exit(ok ? 0 : 1);   /* exit, not _exit: coverage data is written */
     }
     char out[256];
-    ASSERT(tpair_read_until(&p, ENTER_DEFAULT, out, sizeof(out), 3000) == 0, "child entered");
-    ASSERT(test_wait_asleep(pid, 5000) == 0, "child blocked in its wait");
+    ASSERT(tpair_read_until(&p, ENTER_DEFAULT, out, sizeof(out)) == 0, "child entered");
+    ASSERT(test_wait_asleep(pid) == 0, "child blocked in its wait");
     kill(pid, SIGSTOP);
     int st = 0;
     waitpid(pid, &st, WUNTRACED);
@@ -664,5 +675,5 @@ static const TestCase tests[] = {
 };
 
 int main(int argc, char **argv) {
-    return RUN_SUITE("term", tests, 200, 90);
+    return RUN_SUITE("term", tests, 200);
 }

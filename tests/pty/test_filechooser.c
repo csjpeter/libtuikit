@@ -38,7 +38,7 @@ static const PtyStyleKey g_legend[] = {
 static void test_open_a_file(void) {
     PtySession *s = start("open", g_root, NULL);
     ASSERT(s != NULL, "start");
-    ASSERT_WAIT_FOR(s, "alpha/", 5000);
+    ASSERT_WAIT_FOR(s, "alpha/", TEST_NO_LIMIT);
     ASSERT_SCREEN_CONTAINS(s, "Open file");
     ASSERT_SCREEN_CONTAINS(s, "6 entries");
     ASSERT_SCREEN_CONTAINS(s, "2026-01-02 03:04");
@@ -50,14 +50,14 @@ static void test_open_a_file(void) {
     ASSERT_REGION_STYLE(s, PTY_REGION(6, 4, 1, 2), rest, g_legend);
     pty_send_key(s, PTY_KEY_DOWN);
     pty_send_key(s, PTY_KEY_ENTER);                       /* into alpha */
-    ASSERT_WAIT_FOR(s, "inner.txt", 5000);
+    ASSERT_WAIT_FOR(s, "inner.txt", TEST_NO_LIMIT);
     ASSERT_SCREEN_CONTAINS(s, "1 entry");
     pty_send_key(s, PTY_KEY_DOWN);
     pty_send_key(s, PTY_KEY_ENTER);
     char want[400];
     snprintf(want, sizeof want, "chosen: %s/alpha/inner.txt", g_root);
     if (strlen(want) > 78) want[78] = '\0';       /* a deep build tree: the 80-column row cuts the path */
-    ASSERT_WAIT_FOR(s, want, 5000);
+    ASSERT_WAIT_FOR(s, want, TEST_NO_LIMIT);
     ASSERT_SCREEN_NOT_CONTAINS(s, "Open file");
     pty_close(s);
 }
@@ -65,78 +65,78 @@ static void test_open_a_file(void) {
 static void test_choose_a_directory(void) {
     PtySession *s = start("dir", g_root, NULL);
     ASSERT(s != NULL, "start");
-    ASSERT_WAIT_FOR(s, "3 entries", 5000);
+    ASSERT_WAIT_FOR(s, "3 entries", TEST_NO_LIMIT);
     ASSERT_SCREEN_NOT_CONTAINS(s, "a.txt");
     pty_send_str(s, "beta\r");
-    ASSERT_WAIT_FOR(s, "0 entries", 5000);
+    ASSERT_WAIT_FOR(s, "0 entries", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_ENTER);
     char want[400];
     snprintf(want, sizeof want, "chosen: %s/beta", g_root);
     if (strlen(want) > 78) want[78] = '\0';           /* the 80-column row cuts a deep path */
-    ASSERT_WAIT_FOR(s, want, 5000);
+    ASSERT_WAIT_FOR(s, want, TEST_NO_LIMIT);
     pty_close(s);
 }
 
 static void test_save_and_replace(void) {
     PtySession *s = start("save", g_root, NULL);
     ASSERT(s != NULL, "start");
-    ASSERT_WAIT_FOR(s, "Save as", 5000);
+    ASSERT_WAIT_FOR(s, "Save as", TEST_NO_LIMIT);
     pty_send_str(s, "a.txt\r");
-    ASSERT_WAIT_FOR(s, "a.txt exists.", 5000);
+    ASSERT_WAIT_FOR(s, "a.txt exists.", TEST_NO_LIMIT);
     ASSERT_SCREEN_CONTAINS(s, "[ Yes ]");
     pty_send_str(s, "n");
-    ASSERT_WAIT_GONE(s, "Replace file", 5000);
+    ASSERT_WAIT_GONE(s, "Replace file");
     ASSERT_SCREEN_CONTAINS(s, "Save as");
     pty_send_str(s, "\r");
-    ASSERT_WAIT_FOR(s, "Replace file", 5000);
+    ASSERT_WAIT_FOR(s, "Replace file", TEST_NO_LIMIT);
     pty_send_str(s, "y");
     char want[400];
     snprintf(want, sizeof want, "chosen: %s/a.txt", g_root);
     if (strlen(want) > 78) want[78] = '\0';           /* the 80-column row cuts a deep path */
-    ASSERT_WAIT_FOR(s, want, 5000);
+    ASSERT_WAIT_FOR(s, want, TEST_NO_LIMIT);
     pty_close(s);
 }
 
 static void test_tab_hidden_filter_and_cancel(void) {
     PtySession *s = start("open", g_root, "*.eml");
     ASSERT(s != NULL, "start");
-    ASSERT_WAIT_FOR(s, "filter *.eml", 5000);
+    ASSERT_WAIT_FOR(s, "filter *.eml", TEST_NO_LIMIT);
     ASSERT_SCREEN_NOT_CONTAINS(s, "a.txt");
     pty_send_str(s, "\x1b" "h");                          /* Alt-H */
-    ASSERT_WAIT_FOR(s, "hidden shown", 5000);
+    ASSERT_WAIT_FOR(s, "hidden shown", TEST_NO_LIMIT);
     ASSERT_SCREEN_CONTAINS(s, ".dots/");
     pty_send_str(s, "b.\t");                               /* completes b.eml */
     char want[400];
     snprintf(want, sizeof want, "%s/b.eml", g_root);
-    ASSERT_WAIT_FOR(s, strlen(want) > 50 ? want + strlen(want) - 50 : want, 5000);   /* the field scrolls to its end */
+    ASSERT_WAIT_FOR(s, strlen(want) > 50 ? want + strlen(want) - 50 : want, TEST_NO_LIMIT);   /* the field scrolls to its end */
     pty_send_key(s, PTY_KEY_ESC);
-    ASSERT_WAIT_FOR(s, "cancelled", 5000);
+    ASSERT_WAIT_FOR(s, "cancelled", TEST_NO_LIMIT);
     pty_send_str(s, "o");                                 /* open again */
-    ASSERT_WAIT_FOR(s, "Open file", 5000);
+    ASSERT_WAIT_FOR(s, "Open file", TEST_NO_LIMIT);
     pty_send_str(s, "\x03");
-    ASSERT_WAIT_GONE(s, "Open file", 5000);
+    ASSERT_WAIT_GONE(s, "Open file");
     pty_close(s);
 }
 
 static void test_save_keeps_the_name(void) {
     PtySession *s = start("save", g_root, NULL);
     ASSERT(s != NULL, "start");
-    ASSERT_WAIT_FOR(s, "6 entries", 5000);
+    ASSERT_WAIT_FOR(s, "6 entries", TEST_NO_LIMIT);
     ASSERT_SCREEN_CONTAINS(s, "Save as: ");                 /* the labelled field */
     ASSERT_SCREEN_CONTAINS(s, "\xe2\x94\x80\xe2\x94\x80 6 entries");   /* the rule under it, with the status */
     pty_send_str(s, "keep.txt");
     pty_send_key(s, PTY_KEY_DOWN);                          /* alpha/ */
-    ASSERT_WAIT_FOR(s, "keep.txt", 5000);
+    ASSERT_WAIT_FOR(s, "keep.txt", TEST_NO_LIMIT);
     ASSERT_SCREEN_NOT_CONTAINS(s, "alpha/keep.txt");        /* the cursor on a directory changes nothing */
     pty_send_key(s, PTY_KEY_ENTER);                         /* into alpha, name kept */
-    ASSERT_WAIT_FOR(s, "alpha/keep.txt", 5000);
-    ASSERT_WAIT_FOR(s, "1 entry", 5000);
+    ASSERT_WAIT_FOR(s, "alpha/keep.txt", TEST_NO_LIMIT);
+    ASSERT_WAIT_FOR(s, "1 entry", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_DOWN);                          /* onto inner.txt: the name stays */
     ASSERT_SCREEN_CONTAINS(s, "alpha/keep.txt");
     ASSERT_SCREEN_NOT_CONTAINS(s, "alpha/inner.txt");
     pty_send_key(s, PTY_KEY_UP);
     pty_send_key(s, PTY_KEY_ENTER);                         /* '..': up, name kept */
-    ASSERT_WAIT_FOR(s, "6 entries", 5000);
+    ASSERT_WAIT_FOR(s, "6 entries", TEST_NO_LIMIT);
     ASSERT_SCREEN_NOT_CONTAINS(s, "alpha/keep.txt");
     ASSERT_SCREEN_CONTAINS(s, "keep.txt");
     pty_send_key(s, PTY_KEY_BACK);                     /* an edit: kept as typed */
@@ -145,7 +145,7 @@ static void test_save_keeps_the_name(void) {
     char want[400];
     snprintf(want, sizeof want, "chosen: %s/keep.tx2", g_root);
     if (strlen(want) > 78) want[78] = '\0';
-    ASSERT_WAIT_FOR(s, want, 5000);
+    ASSERT_WAIT_FOR(s, want, TEST_NO_LIMIT);
     pty_close(s);
 }
 
@@ -163,7 +163,7 @@ int main(int argc, char **argv) {
     unsetenv("COLORTERM");
     snprintf(g_root, sizeof g_root, "%s/fc-pty-%d", TUIKIT_TEST_TMPDIR, (int)getpid());
     fc_tree_make(g_root);
-    int rc = RUN_SUITE("filechooser-pty", tests, 20, 120);
+    int rc = RUN_SUITE("filechooser-pty", tests, 20);
     char cmd[400];
     snprintf(cmd, sizeof cmd, "rm -rf '%s/fc-pty-%d'", TUIKIT_TEST_TMPDIR, (int)getpid());
     if (system(cmd) != 0) fprintf(stderr, "cannot remove the test tree\n");

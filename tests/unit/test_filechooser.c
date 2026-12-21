@@ -133,9 +133,9 @@ static int read_taken_in(void *arg) {
     return !tui_filechooser_loading(fc);
 }
 
-/* Waits (at most 5 s) until the read in progress on a thread has been taken in. */
-static int settle(tui_filechooser *fc) {
-    return test_wait_for(read_taken_in, fc, 5000) == 0;
+/* Waits until the read in progress on a thread has been taken in. */
+static int taken_in(tui_filechooser *fc) {
+    return test_wait_for(read_taken_in, fc) == 0;
 }
 
 static int no_thread_running(void *unused) {
@@ -143,10 +143,10 @@ static int no_thread_running(void *unused) {
     return fault_threads_running() == 0;
 }
 
-/* Waits (at most 5 s) until every reader thread has returned: a detached
+/* Waits until every reader thread has returned: a detached
  * read outlives its dialog, and must not meet the next test's faults. */
 static int threads_ended(void) {
-    return test_wait_for(no_thread_running, NULL, 5000) == 0;
+    return test_wait_for(no_thread_running, NULL) == 0;
 }
 
 /* Opens at @p sub of the tree (NULL: its root) with the suite's source:
@@ -676,7 +676,7 @@ static void test_held_read_does_not_stop_the_keys(void) {
     ASSERT_EQ_INT(send(&fc, "\r"), TUI_FC_ACTIVE, "Enter waits for the list");
     ASSERT_EQ_INT(tui_filechooser_poll(&fc), 0, "nothing arrived yet");
     hold(0);
-    ASSERT_EQ_INT(settle(&fc), 1, "the read ends");
+    ASSERT_EQ_INT(taken_in(&fc), 1, "the read ends");
     fx_draw(&f, &fc);
     ASSERT(has(row(&f, 4), "6 entries"), "the list is there");
     ASSERT_EQ_INT(marked_row(&f, 24), 9, "the typed name is selected in it");
@@ -688,7 +688,7 @@ static void test_held_read_does_not_stop_the_keys(void) {
     ASSERT_EQ_INT(open_fake(&fc, args(TUI_FC_OPEN, g_root), 1), 0, "open");
     send(&fc, "alpha/");
     hold(0);
-    ASSERT_EQ_INT(settle(&fc), 1, "the second read is the one taken in");
+    ASSERT_EQ_INT(taken_in(&fc), 1, "the second read is the one taken in");
     ASSERT(has(tui_filechooser_dir(&fc), "alpha/"), "alpha");
     tui_filechooser_free(&fc);
     hold(1);
@@ -704,7 +704,7 @@ static void test_held_read_does_not_stop_the_keys(void) {
 static void test_real_reader_thread(void) {
     tui_filechooser fc;
     ASSERT_EQ_INT(tui_filechooser_open(&fc, NULL, TUI_FC_OPEN, g_root, NULL), 0, "open");
-    ASSERT_EQ_INT(settle(&fc), 1, "the reader's listing is taken in");
+    ASSERT_EQ_INT(taken_in(&fc), 1, "the reader's listing is taken in");
     Fx f;
     ASSERT(fx_open(&f, 24, 80) == 0, "fixtures");
     fx_draw(&f, &fc);
@@ -1277,7 +1277,7 @@ int main(int argc, char **argv) {
     (void)argv;
     make_tree();
     fake_reset();
-    int rc = RUN_SUITE("filechooser", tests, 150, 120);
+    int rc = RUN_SUITE("filechooser", tests, 150);
     drop_tree();
     return rc;
 }

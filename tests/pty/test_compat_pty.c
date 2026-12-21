@@ -29,7 +29,6 @@ int g_tests_failed = 0;
 #error HARNESS must be defined by the build
 #endif
 
-#define WAIT_MS 5000
 
 static char g_root[512];
 
@@ -99,7 +98,7 @@ static int count_on_screen(PtySession *s, void *ctx) {
 #define ASSERT_WAIT_COUNT(s, text, count) do { \
     g_tests_run++; \
     count_ctx _c = { text, count }; \
-    if (pty_wait_until(s, count_on_screen, &_c, WAIT_MS) != 0) { \
+    if (pty_wait_until(s, count_on_screen, &_c, TEST_NO_LIMIT) != 0) { \
         PTY_ASSERT_FAIL_S_(s, (const char *)NULL, "\"%s\" not on the screen %d times", text, count); \
         pty_screen_dump(s, PTY_ASSERT_OUT); \
         return; \
@@ -107,33 +106,33 @@ static int count_on_screen(PtySession *s, void *ctx) {
 } while (0)
 
 /* Waits for the harness to exit after its result line. */
-#define FINISH(s) do { ASSERT_EXIT_STATUS(s, 0, WAIT_MS); pty_close(s); } while (0)
+#define FINISH(s) do { ASSERT_EXIT_STATUS(s, 0, TEST_NO_LIMIT); pty_close(s); } while (0)
 
 /* ── email-cli: input_line ───────────────────────────────────────────── */
 
 static void test_utf8_accented_input(void) {
     PtySession *s = start("input_line", "");
     ASSERT(s != NULL, "harness launched");
-    ASSERT_WAIT_FOR(s, "Path:", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "Path:", TEST_NO_LIMIT);
     pty_send_str(s, "h\xC5\x91" "cser\xC3\xA9l\xC5\x91-sz\xC3\xA1mla.pdf");
-    ASSERT_WAIT_FOR(s, "h\xC5\x91" "cser\xC3\xA9l\xC5\x91-sz\xC3\xA1mla.pdf", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "h\xC5\x91" "cser\xC3\xA9l\xC5\x91-sz\xC3\xA1mla.pdf", TEST_NO_LIMIT);
     const char *const row[] = { "  Path: h\xC5\x91" "cser\xC3\xA9l\xC5\x91-sz\xC3\xA1mla.pdf", NULL };
     ASSERT_REGION_EQ(s, PTY_REGION(0, 0, 1, 200), row);
     pty_send_key(s, PTY_KEY_ENTER);
-    ASSERT_WAIT_FOR(s, "RESULT: h\xC5\x91" "cser\xC3\xA9l\xC5\x91-sz\xC3\xA1mla.pdf", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "RESULT: h\xC5\x91" "cser\xC3\xA9l\xC5\x91-sz\xC3\xA1mla.pdf", TEST_NO_LIMIT);
     FINISH(s);
 }
 
 static void test_utf8_backspace_deletes_code_point(void) {
     PtySession *s = start("input_line", "");
     ASSERT(s != NULL, "harness launched");
-    ASSERT_WAIT_FOR(s, "Path:", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "Path:", TEST_NO_LIMIT);
     pty_send_str(s, "\xC3\xA1rv\xC3\xADz");
-    ASSERT_WAIT_FOR(s, "\xC3\xA1rv\xC3\xADz", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "\xC3\xA1rv\xC3\xADz", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_BACK);
     pty_send_key(s, PTY_KEY_BACK);
     pty_send_key(s, PTY_KEY_ENTER);
-    ASSERT_WAIT_FOR(s, "RESULT: \xC3\xA1rv", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "RESULT: \xC3\xA1rv", TEST_NO_LIMIT);
     ASSERT_SCREEN_NOT_CONTAINS(s, "RESULT: \xC3\xA1rv\xC3");
     FINISH(s);
 }
@@ -141,32 +140,32 @@ static void test_utf8_backspace_deletes_code_point(void) {
 static void test_utf8_insert_in_middle(void) {
     PtySession *s = start("input_line", "");
     ASSERT(s != NULL, "harness launched");
-    ASSERT_WAIT_FOR(s, "Path:", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "Path:", TEST_NO_LIMIT);
     pty_send_str(s, "\xC5\x91z");
-    ASSERT_WAIT_FOR(s, "\xC5\x91z", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "\xC5\x91z", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_LEFT);
     pty_send_str(s, "\xC3\xA9");
     pty_send_key(s, PTY_KEY_ENTER);
-    ASSERT_WAIT_FOR(s, "RESULT: \xC5\x91\xC3\xA9z", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "RESULT: \xC5\x91\xC3\xA9z", TEST_NO_LIMIT);
     FINISH(s);
 }
 
 static void test_prompt_and_typing(void) {
     PtySession *s = start("input_line", "");
     ASSERT(s != NULL, "harness launched");
-    ASSERT_WAIT_FOR(s, "Path:", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "Path:", TEST_NO_LIMIT);
     ASSERT_ROW_CONTAINS(s, 0, "Path:");
     pty_send_str(s, "hello");
     const char *const row[] = { "  Path: hello", NULL };
-    ASSERT_WAIT_REGION(s, PTY_REGION(0, 0, 1, 200), row, WAIT_MS);
+    ASSERT_WAIT_REGION(s, PTY_REGION(0, 0, 1, 200), row, TEST_NO_LIMIT);
     /* The cursor is put back on the row in a write of its own, after
      * render_below: wait for it rather than look in between. */
-    ASSERT_WAIT_CURSOR(s, 0, 13, WAIT_MS, "cursor after hello (email-cli: 3 + prompt + text)");
+    ASSERT_WAIT_CURSOR(s, 0, 13, "cursor after hello (email-cli: 3 + prompt + text)");
     pty_send_key(s, PTY_KEY_BACK);
     const char *const row2[] = { "  Path: hell", NULL };
-    ASSERT_WAIT_REGION(s, PTY_REGION(0, 0, 1, 200), row2, WAIT_MS);
+    ASSERT_WAIT_REGION(s, PTY_REGION(0, 0, 1, 200), row2, TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_ESC);
-    ASSERT_WAIT_FOR(s, "CANCELLED", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "CANCELLED", TEST_NO_LIMIT);
     ASSERT_SCREEN_NOT_CONTAINS(s, "RESULT:");
     FINISH(s);
 }
@@ -174,39 +173,39 @@ static void test_prompt_and_typing(void) {
 static void test_initial_text_confirmed(void) {
     PtySession *s = start("input_line", "/some/path.txt");
     ASSERT(s != NULL, "harness launched");
-    ASSERT_WAIT_FOR(s, "/some/path.txt", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "/some/path.txt", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_ENTER);
-    ASSERT_WAIT_FOR(s, "RESULT: /some/path.txt", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "RESULT: /some/path.txt", TEST_NO_LIMIT);
     FINISH(s);
 }
 
 static void test_typed_text_in_result(void) {
     PtySession *s = start("input_line", "");
     ASSERT(s != NULL, "harness launched");
-    ASSERT_WAIT_FOR(s, "Path:", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "Path:", TEST_NO_LIMIT);
     pty_send_str(s, "/tmp/myfile.txt");
     pty_send_key(s, PTY_KEY_ENTER);
-    ASSERT_WAIT_FOR(s, "RESULT: /tmp/myfile.txt", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "RESULT: /tmp/myfile.txt", TEST_NO_LIMIT);
     FINISH(s);
 }
 
 static void test_arrows_home_end(void) {
     PtySession *s = start("input_line", "abc");
     ASSERT(s != NULL, "harness launched");
-    ASSERT_WAIT_FOR(s, "abc", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "abc", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_LEFT);
     pty_send_key(s, PTY_KEY_LEFT);
     pty_send_str(s, "X");
-    ASSERT_WAIT_FOR(s, "aXbc", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "aXbc", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_HOME);
     pty_send_str(s, "Z");
-    ASSERT_WAIT_FOR(s, "ZaXbc", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "ZaXbc", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_END);
     pty_send_str(s, "Y");
     const char *const row[] = { "  Path: ZaXbcY", NULL };
-    ASSERT_WAIT_REGION(s, PTY_REGION(0, 0, 1, 200), row, WAIT_MS);
+    ASSERT_WAIT_REGION(s, PTY_REGION(0, 0, 1, 200), row, TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_ESC);
-    ASSERT_WAIT_FOR(s, "CANCELLED", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "CANCELLED", TEST_NO_LIMIT);
     FINISH(s);
 }
 
@@ -218,13 +217,13 @@ static void test_tab_single_match(void) {
     snprintf(prefix, sizeof(prefix), "%s/rep", g_dir);
     PtySession *s = start("input_line", prefix);
     ASSERT(s != NULL, "harness launched");
-    ASSERT_WAIT_FOR(s, "rep", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "rep", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_TAB);
-    ASSERT_WAIT_FOR(s, "report.pdf", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "report.pdf", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_ENTER);
     char want[700];
     snprintf(want, sizeof(want), "RESULT: %s/report.pdf", g_dir);
-    ASSERT_WAIT_FOR(s, want, WAIT_MS);
+    ASSERT_WAIT_FOR(s, want, TEST_NO_LIMIT);
     FINISH(s);
 }
 
@@ -236,30 +235,30 @@ static void test_tab_bar_and_cycling(void) {
     snprintf(prefix, sizeof(prefix), "%s/zz_", g_dir);
     PtySession *s = start("input_line", prefix);
     ASSERT(s != NULL, "harness launched");
-    ASSERT_WAIT_FOR(s, "zz_", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "zz_", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_TAB);
-    ASSERT_WAIT_FOR(s, "zz_alpha.txt", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "zz_alpha.txt", TEST_NO_LIMIT);
     const char *const bar[] = { "  zz_alpha.txt  zz_beta.txt  zz_gamma.txt", NULL };
-    ASSERT_WAIT_REGION(s, PTY_REGION(1, 0, 1, 200), bar, WAIT_MS);
+    ASSERT_WAIT_REGION(s, PTY_REGION(1, 0, 1, 200), bar, TEST_NO_LIMIT);
     char want[700];
     const char *const row[] = { want, NULL };
     pty_send_key(s, PTY_KEY_TAB);
     snprintf(want, sizeof(want), "  Path: %s/zz_beta.txt", g_dir);
-    ASSERT_WAIT_REGION(s, PTY_REGION(0, 0, 1, 200), row, WAIT_MS);
+    ASSERT_WAIT_REGION(s, PTY_REGION(0, 0, 1, 200), row, TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_TAB);
     snprintf(want, sizeof(want), "  Path: %s/zz_gamma.txt", g_dir);
-    ASSERT_WAIT_REGION(s, PTY_REGION(0, 0, 1, 200), row, WAIT_MS);
+    ASSERT_WAIT_REGION(s, PTY_REGION(0, 0, 1, 200), row, TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_TAB);                /* 4th Tab wraps to alpha */
     snprintf(want, sizeof(want), "  Path: %s/zz_alpha.txt", g_dir);
-    ASSERT_WAIT_REGION(s, PTY_REGION(0, 0, 1, 200), row, WAIT_MS);
+    ASSERT_WAIT_REGION(s, PTY_REGION(0, 0, 1, 200), row, TEST_NO_LIMIT);
     pty_send(s, "\033[Z", 3);                    /* Shift-Tab: back to gamma */
     snprintf(want, sizeof(want), "  Path: %s/zz_gamma.txt", g_dir);
-    ASSERT_WAIT_REGION(s, PTY_REGION(0, 0, 1, 200), row, WAIT_MS);
+    ASSERT_WAIT_REGION(s, PTY_REGION(0, 0, 1, 200), row, TEST_NO_LIMIT);
     pty_send(s, "\033[Z", 3);                    /* and beta */
     snprintf(want, sizeof(want), "  Path: %s/zz_beta.txt", g_dir);
-    ASSERT_WAIT_REGION(s, PTY_REGION(0, 0, 1, 200), row, WAIT_MS);
+    ASSERT_WAIT_REGION(s, PTY_REGION(0, 0, 1, 200), row, TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_ESC);
-    ASSERT_WAIT_FOR(s, "CANCELLED", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "CANCELLED", TEST_NO_LIMIT);
     FINISH(s);
 }
 
@@ -271,17 +270,17 @@ static void test_shift_tab_starts_backward(void) {
     snprintf(prefix, sizeof(prefix), "%s/xx_", g_dir);
     PtySession *s = start("input_line", prefix);
     ASSERT(s != NULL, "harness launched");
-    ASSERT_WAIT_FOR(s, "xx_", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "xx_", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_TAB);
-    ASSERT_WAIT_FOR(s, "xx_one.txt", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "xx_one.txt", TEST_NO_LIMIT);
     pty_send(s, "\033[Z", 3);
-    ASSERT_WAIT_FOR(s, "/xx_two.txt", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "/xx_two.txt", TEST_NO_LIMIT);
     ASSERT_ROW_CONTAINS(s, 0, "xx_two.txt");
     pty_send(s, "\033[Z", 3);
-    ASSERT_WAIT_FOR(s, "/xx_three.txt", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "/xx_three.txt", TEST_NO_LIMIT);
     ASSERT_ROW_CONTAINS(s, 0, "xx_three.txt");
     pty_send_key(s, PTY_KEY_ESC);
-    ASSERT_WAIT_FOR(s, "CANCELLED", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "CANCELLED", TEST_NO_LIMIT);
     FINISH(s);
 }
 
@@ -292,17 +291,17 @@ static void test_slash_enters_subdirectory(void) {
     snprintf(prefix, sizeof(prefix), "%s/do", g_dir);
     PtySession *s = start("input_line", prefix);
     ASSERT(s != NULL, "harness launched");
-    ASSERT_WAIT_FOR(s, "/do", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "/do", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_TAB);
-    ASSERT_WAIT_FOR(s, "/docs", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "/docs", TEST_NO_LIMIT);
     pty_send_str(s, "/");
-    ASSERT_WAIT_FOR(s, "/docs/", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "/docs/", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_TAB);
-    ASSERT_WAIT_FOR(s, "guide.pdf", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "guide.pdf", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_ENTER);
     char want[700];
     snprintf(want, sizeof(want), "RESULT: %s/docs/guide.pdf", g_dir);
-    ASSERT_WAIT_FOR(s, want, WAIT_MS);
+    ASSERT_WAIT_FOR(s, want, TEST_NO_LIMIT);
     FINISH(s);
 }
 
@@ -313,14 +312,14 @@ static void test_suffix_preserved(void) {
     snprintf(initial, sizeof(initial), "%s/filename.pdf", g_dir);
     PtySession *s = start("input_line", initial);
     ASSERT(s != NULL, "harness launched");
-    ASSERT_WAIT_FOR(s, "filename.pdf", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "filename.pdf", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_HOME);
     for (size_t i = 0; i < strlen(g_dir) + 1; i++) pty_send_key(s, PTY_KEY_RIGHT);
     pty_send_key(s, PTY_KEY_TAB);
-    ASSERT_WAIT_FOR(s, "readme.txt", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "readme.txt", TEST_NO_LIMIT);
     ASSERT_ROW_CONTAINS(s, 0, "readme.txtfilename.pdf");
     pty_send_key(s, PTY_KEY_ESC);
-    ASSERT_WAIT_FOR(s, "CANCELLED", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "CANCELLED", TEST_NO_LIMIT);
     FINISH(s);
 }
 
@@ -332,12 +331,12 @@ static void test_hidden_files_excluded(void) {
     snprintf(prefix, sizeof(prefix), "%s/h/", g_dir);
     PtySession *s = start("input_line", prefix);
     ASSERT(s != NULL, "harness launched");
-    ASSERT_WAIT_FOR(s, "/h/", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "/h/", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_TAB);
-    ASSERT_WAIT_FOR(s, "visible.cfg", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "visible.cfg", TEST_NO_LIMIT);
     ASSERT_SCREEN_NOT_CONTAINS(s, ".hidden_secret");
     pty_send_key(s, PTY_KEY_ESC);
-    ASSERT_WAIT_FOR(s, "CANCELLED", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "CANCELLED", TEST_NO_LIMIT);
     FINISH(s);
 }
 
@@ -345,7 +344,7 @@ static void test_hidden_files_excluded(void) {
 
 static PtySession *start_rl(void) {
     PtySession *s = start("readline", NULL);
-    if (s && pty_wait_for(s, "rl>", WAIT_MS) != 0) {
+    if (s && pty_wait_for(s, "rl>", TEST_NO_LIMIT) != 0) {
         pty_close(s);
         return NULL;
     }
@@ -362,7 +361,7 @@ static void rl_prompt(PtySession *s, int n) {
 static void rl_line(PtySession *s, const char *expect) {
     char want[128];
     snprintf(want, sizeof(want), "ACCEPTED:%s", expect);
-    ASSERT_WAIT_FOR(s, want, WAIT_MS);
+    ASSERT_WAIT_FOR(s, want, TEST_NO_LIMIT);
 }
 
 static void test_rl_editing(void) {
@@ -393,7 +392,7 @@ static void test_rl_editing(void) {
     rl_prompt(s, 5);
     ASSERT_SCREEN_NOT_CONTAINS(s, "ACCEPTED:helpx");
     pty_send_key(s, PTY_KEY_CTRL_D);
-    ASSERT_EXIT_STATUS(s, 0, WAIT_MS);
+    ASSERT_EXIT_STATUS(s, 0, TEST_NO_LIMIT);
     pty_close(s);
 }
 
@@ -415,7 +414,7 @@ static void test_rl_kill_keys(void) {
     ASSERT_SCREEN_NOT_CONTAINS(s, "ACCEPTED:foo bar");
     rl_prompt(s, 3);
     pty_send_key(s, PTY_KEY_CTRL_D);
-    ASSERT_EXIT_STATUS(s, 0, WAIT_MS);
+    ASSERT_EXIT_STATUS(s, 0, TEST_NO_LIMIT);
     pty_close(s);
 }
 
@@ -442,7 +441,7 @@ static void test_rl_history(void) {
     rl_line(s, "beta");
     rl_prompt(s, 5);
     pty_send_key(s, PTY_KEY_CTRL_D);
-    ASSERT_EXIT_STATUS(s, 0, WAIT_MS);
+    ASSERT_EXIT_STATUS(s, 0, TEST_NO_LIMIT);
     pty_close(s);
 }
 
@@ -451,10 +450,10 @@ static void test_rl_history(void) {
 static void test_password_echo_off(void) {
     PtySession *s = start("password", NULL);
     ASSERT(s != NULL, "harness launched");
-    ASSERT_WAIT_FOR(s, "Password:", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "Password:", TEST_NO_LIMIT);
     pty_send_str(s, "hunter2");
     pty_send_key(s, PTY_KEY_ENTER);
-    ASSERT_WAIT_FOR(s, "ACCEPTED:hunter2", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "ACCEPTED:hunter2", TEST_NO_LIMIT);
     /* An echo would stand before the result line: the result is the later
      * signal, and the password is on the screen only in it. */
     count_ctx twice = { "hunter2", 2 };
@@ -465,50 +464,50 @@ static void test_password_echo_off(void) {
 static void test_password_echo_restored(void) {
     PtySession *s = start("password_then_echo", NULL);
     ASSERT(s != NULL, "harness launched");
-    ASSERT_WAIT_FOR(s, "Password:", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "Password:", TEST_NO_LIMIT);
     pty_send_str(s, "secret");
     pty_send_key(s, PTY_KEY_ENTER);
-    ASSERT_WAIT_FOR(s, "ACCEPTED:secret", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "ACCEPTED:secret", TEST_NO_LIMIT);
     pty_send_str(s, "CONFIRM");
-    ASSERT_WAIT_FOR(s, "CONFIRM", WAIT_MS);       /* echoed: echo is back */
+    ASSERT_WAIT_FOR(s, "CONFIRM", TEST_NO_LIMIT);       /* echoed: echo is back */
     pty_send_key(s, PTY_KEY_ENTER);
-    ASSERT_WAIT_FOR(s, "ECHO:CONFIRM", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "ECHO:CONFIRM", TEST_NO_LIMIT);
     FINISH(s);
 }
 
 static void test_password_backspace_and_long(void) {
     PtySession *s = start("password", NULL);
     ASSERT(s != NULL, "harness launched");
-    ASSERT_WAIT_FOR(s, "Password:", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "Password:", TEST_NO_LIMIT);
     pty_send_str(s, "bad");
     pty_send_key(s, PTY_KEY_BACK);
     pty_send_key(s, PTY_KEY_BACK);
     pty_send_key(s, PTY_KEY_BACK);
     pty_send_str(s, "hunter2");
     pty_send_key(s, PTY_KEY_ENTER);
-    ASSERT_WAIT_FOR(s, "ACCEPTED:hunter2", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "ACCEPTED:hunter2", TEST_NO_LIMIT);
     ASSERT_SCREEN_NOT_CONTAINS(s, "badhunter2");
     FINISH(s);
 
     s = start("password", "big");
     ASSERT(s != NULL, "harness launched");
-    ASSERT_WAIT_FOR(s, "Password:", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "Password:", TEST_NO_LIMIT);
     char pw[257];
     memset(pw, 'p', 256);
     pw[256] = '\0';
     pty_send(s, pw, 256);
     pty_send_key(s, PTY_KEY_ENTER);
-    ASSERT_WAIT_FOR(s, "ACCEPTED:pppppppppp", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "ACCEPTED:pppppppppp", TEST_NO_LIMIT);
     FINISH(s);
 }
 
 static void test_password_ctrl_d_on_empty(void) {
     PtySession *s = start("password", NULL);
     ASSERT(s != NULL, "harness launched");
-    ASSERT_WAIT_FOR(s, "Password:", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "Password:", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_CTRL_D);
-    ASSERT_WAIT_FOR(s, "ERROR", WAIT_MS);
-    ASSERT_EXIT_STATUS(s, 1, WAIT_MS);
+    ASSERT_WAIT_FOR(s, "ERROR", TEST_NO_LIMIT);
+    ASSERT_EXIT_STATUS(s, 1, TEST_NO_LIMIT);
     pty_close(s);
 }
 
@@ -525,14 +524,14 @@ static void test_password_ctrl_c_restores_echo(void) {
         "| LC_ALL=C sort | tr '\\n' ' '; echo; echo END";
     const char *argv[] = { "/bin/sh", "-c", script, HARNESS, NULL };
     ASSERT(pty_run(s, argv) == 0, "start under sh");
-    ASSERT_WAIT_FOR(s, "Password:", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "Password:", TEST_NO_LIMIT);
     pty_send_str(s, "hun");
     pty_send_key(s, PTY_KEY_CTRL_C);
-    ASSERT_WAIT_FOR(s, "END", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "END", TEST_NO_LIMIT);
     ASSERT_SCREEN_CONTAINS(s, "status=130");
     ASSERT_SCREEN_CONTAINS(s, "echo icanon");
     ASSERT_SCREEN_NOT_CONTAINS(s, "-echo");
-    ASSERT_EXIT_STATUS(s, 0, WAIT_MS);
+    ASSERT_EXIT_STATUS(s, 0, TEST_NO_LIMIT);
     pty_close(s);
 }
 
@@ -544,7 +543,7 @@ static void test_keys(void) {
     ASSERT(s != NULL, "pty_open");
     const char *argv[] = { HARNESS, "read_key", NULL };
     ASSERT(pty_run(s, argv) == 0, "harness launched");
-    ASSERT_WAIT_FOR(s, "READY", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "READY", TEST_NO_LIMIT);
     static const struct { const char *bytes; const char *name; } keys[] = {
         { "a", "KEY:CHAR:a" }, { "\r", "KEY:ENTER" }, { "\x7f", "KEY:BACK" },
         { "\x01", "KEY:CTRL_A" }, { "\x05", "KEY:CTRL_E" }, { "\x0b", "KEY:CTRL_K" },
@@ -559,28 +558,28 @@ static void test_keys(void) {
     for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++, row++) {
         pty_send(s, keys[i].bytes, strlen(keys[i].bytes));
         const char *const line[] = { keys[i].name, NULL };
-        ASSERT_WAIT_REGION(s, PTY_REGION(row, 0, 1, 40), line, WAIT_MS);
+        ASSERT_WAIT_REGION(s, PTY_REGION(row, 0, 1, 40), line, TEST_NO_LIMIT);
     }
     /* Unknown sequences are consumed whole: nothing reaches the program,
      * not even a "KEY:IGNORE" (tg-cli printed one); the next key is next. */
     pty_send(s, "\033[20m\033OZ", 8);
     pty_send_key(s, PTY_KEY_CTRL_D);
     const char *const last[] = { "KEY:CTRL_D", NULL };
-    ASSERT_WAIT_REGION(s, PTY_REGION(row, 0, 1, 40), last, WAIT_MS);
-    ASSERT_EXIT_STATUS(s, 0, WAIT_MS);
+    ASSERT_WAIT_REGION(s, PTY_REGION(row, 0, 1, 40), last, TEST_NO_LIMIT);
+    ASSERT_EXIT_STATUS(s, 0, TEST_NO_LIMIT);
     pty_close(s);
 }
 
 static void test_wait_key(void) {
-    PtySession *s = start("wait_key", NULL);
+    PtySession *s = start("wait_key", "-1");         /* no limit: the key alone ends it */
     ASSERT(s != NULL, "harness launched");
-    ASSERT_WAIT_FOR(s, "READY", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "READY", TEST_NO_LIMIT);
     pty_send_str(s, "x\n");
-    ASSERT_WAIT_FOR(s, "WAIT_KEY:READY", WAIT_MS);
+    ASSERT_WAIT_FOR(s, "WAIT_KEY:READY", TEST_NO_LIMIT);
     FINISH(s);
-    s = start("wait_key", NULL);
+    s = start("wait_key", "0");                      /* a limit of 0 has passed at once */
     ASSERT(s != NULL, "harness launched");
-    ASSERT_WAIT_FOR(s, "WAIT_KEY:TIMEOUT", 8000);
+    ASSERT_WAIT_FOR(s, "WAIT_KEY:TIMEOUT", TEST_NO_LIMIT);
     FINISH(s);
 }
 
@@ -615,7 +614,7 @@ int main(int argc, char **argv) {
         printf("FAIL: cannot create the fixture directory %s\n", g_root);
         return 1;
     }
-    int rc = RUN_SUITE("compat-pty", tests, 150, 120);
+    int rc = RUN_SUITE("compat-pty", tests, 150);
     fs_teardown();
     return rc;
 }

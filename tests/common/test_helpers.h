@@ -13,7 +13,8 @@
  *
  * One executable per suite, so a crash in one suite cannot take another's
  * results with it.  Each suite:
- *   - runs under an alarm, so a hang fails instead of waiting for CI;
+ *   - runs every test under one generous hang limit, which names the wait it
+ *     ends (policies/test-strategies-model.md, pattern 3);
  *   - takes an optional filter argument to run only the tests whose name
  *     contains it, and "-l" to list them;
  *   - reports its assertion count and fails if a full run made fewer
@@ -29,6 +30,7 @@
 #endif
 
 #include "pty_assert.h"
+#include "wait.h"
 
 #include <signal.h>
 #include <stdint.h>
@@ -47,6 +49,49 @@ typedef struct {
 } TestCase;
 
 #define TEST_CASE(fn) { #fn, fn }
+
+/* "No limit" for a wait of libptytest, whose calls take a time: the hang
+ * limit ends a test long before it, so it never decides. */
+#define TEST_NO_LIMIT (60 * 60 * 1000)
+
+/* The one hang limit of a test, in seconds. */
+#define TEST_HANG_S 300
+
+__attribute__((unused)) static const char *g_test_name = "";
+__attribute__((unused)) static PtySession *g_wait_session;
+
+/* The process ends here, so stdio in a signal handler costs nothing that is
+ * still needed. */
+static inline void test_hang(int sig) {
+    (void)sig;
+    printf("\n  [HANG] %s: the hang limit passed", g_test_name);
+    if (g_wait_what)
+        printf(" while waiting at %s:%d for %s\n", g_wait_file, g_wait_line, g_wait_what);
+    else
+        printf(" outside a named wait\n");
+    if (g_wait_session) pty_screen_dump(g_wait_session, stdout);
+    fflush(stdout);
+    _exit(EXIT_FAILURE);
+}
+
+/* Every wait of libptytest names itself, also inside the ASSERT_ macros. */
+#define TEST_PTY_WAIT_(s, what, call) \
+    (g_wait_session = (s), TEST_WAIT_(what, call))
+#define pty_wait_for(s, text, ms) \
+    TEST_PTY_WAIT_(s, "the text " #text, (pty_wait_for)(s, text, ms))
+#define pty_wait_until(s, pred, ctx, ms) \
+    TEST_PTY_WAIT_(s, "the predicate " #pred, (pty_wait_until)(s, pred, ctx, ms))
+#define pty_wait_exit(s, ms) \
+    TEST_PTY_WAIT_(s, "the exit of the child", (pty_wait_exit)(s, ms))
+#define pty_wait_region(s, reg, expected, ms, report, size) \
+    TEST_PTY_WAIT_(s, "the region " #expected, \
+                   (pty_wait_region)(s, reg, expected, ms, report, size))
+#define pty_wait_region_style(s, reg, expected, legend, ms, report, size) \
+    TEST_PTY_WAIT_(s, "the style " #expected, \
+                   (pty_wait_region_style)(s, reg, expected, legend, ms, report, size))
+#define pty_close(s) \
+    (g_wait_session = NULL, test_waiting("pty_close", __FILE__, __LINE__), \
+     (pty_close)(s), (void)test_waited(0))
 
 /* Writes @p n bytes of @p p into @p out as a C-like literal, escaping
  * everything that is not printable ASCII. */
@@ -109,10 +154,10 @@ static inline int test_cursor_at_(PtySession *s, void *ctx) {
 
 /* Waits until the cursor is at (row, col): the cursor may be placed by a
  * write of its own, after the text a region wait already saw. */
-#define ASSERT_WAIT_CURSOR(s, row, col, timeout_ms, what) do { \
+#define ASSERT_WAIT_CURSOR(s, row, col, what) do { \
     g_tests_run++; \
     int _want[2] = { (row), (col) }; \
-    if (pty_wait_until(s, test_cursor_at_, _want, timeout_ms) != 0) { \
+    if (pty_wait_until(s, test_cursor_at_, _want, TEST_NO_LIMIT) != 0) { \
         int _r = -1, _c = -1; \
         pty_cursor(s, &_r, &_c); \
         PTY_ASSERT_FAIL_("%s: cursor expected at %d,%d, got %d,%d", what, _want[0], _want[1], _r, _c); \
@@ -127,9 +172,9 @@ static inline int test_text_gone_(PtySession *s, void *ctx) {
 
 /* Waits until @p text is no longer on the screen: a dialog has closed.
  * (Waiting for text that is on the screen either way proves nothing.) */
-#define ASSERT_WAIT_GONE(s, text, timeout_ms) do { \
+#define ASSERT_WAIT_GONE(s, text) do { \
     g_tests_run++; \
-    if (pty_wait_until(s, test_text_gone_, (void *)(text), timeout_ms) != 0) { \
+    if (pty_wait_until(s, test_text_gone_, (void *)(text), TEST_NO_LIMIT) != 0) { \
         PTY_ASSERT_FAIL_S_(s, (const char *)NULL, "\"%s\" still on the screen", text); \
         pty_screen_dump(s, PTY_ASSERT_OUT); \
         return; \
@@ -146,7 +191,7 @@ static inline int test_name_listed(const char *list, const char *name) {
 
 static inline int test_run_suite(const char *suite, const TestCase *tests,
                                  size_t count, int min_assertions,
-                                 unsigned alarm_seconds, int argc, char **argv) {
+                                 int argc, char **argv) {
     const char *filter = argc > 1 ? argv[1] : NULL;
 
     if (filter && strcmp(filter, "-l") == 0) {
@@ -154,9 +199,7 @@ static inline int test_run_suite(const char *suite, const TestCase *tests,
         return EXIT_SUCCESS;
     }
 
-    /* SIGALRM's default action terminates the process abnormally, which
-     * CTest counts as a failure. */
-    alarm(alarm_seconds);
+    signal(SIGALRM, test_hang);
     setvbuf(stdout, NULL, _IOLBF, 0);
 
     printf("--- %s ---\n", suite);
@@ -170,7 +213,10 @@ static inline int test_run_suite(const char *suite, const TestCase *tests,
         selected++;
         int failed_before = g_tests_failed;
         printf("  %s...\n", tests[i].name);
+        g_test_name = tests[i].name;
+        alarm(TEST_HANG_S);
         tests[i].fn();
+        alarm(0);
         printf("  %s %s\n", tests[i].name, g_tests_failed != failed_before ? "FAIL" : "PASS");
     }
 
@@ -191,7 +237,7 @@ static inline int test_run_suite(const char *suite, const TestCase *tests,
     return g_tests_failed > 0 ? EXIT_FAILURE : EXIT_SUCCESS;
 }
 
-#define RUN_SUITE(name, tests, floor, alarm_s) \
-    test_run_suite(name, tests, sizeof(tests) / sizeof(tests[0]), floor, alarm_s, argc, argv)
+#define RUN_SUITE(name, tests, floor) \
+    test_run_suite(name, tests, sizeof(tests) / sizeof(tests[0]), floor, argc, argv)
 
 #endif /* TUIKIT_TEST_HELPERS_H */

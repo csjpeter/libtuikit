@@ -20,6 +20,7 @@
 #include "tuikit/tuikit.h"
 
 #include <errno.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -133,37 +134,58 @@ static inline char *cap_screen_text(tui_screen *s, char **raw_out) {
     return out;
 }
 
-/* The one wait of the capability tests (policies/testing-model.md, "Wait
- * for a condition, not for a clock"): polls @p cond every 10 ms and returns
- * 0 the moment it holds, -1 at the ceiling @p timeout_ms.  Its own copy:
- * the capability tests share no code with the unit tests. */
-static inline long long cap_now_ms(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+/* The one hang limit of a capability test, in seconds
+ * (policies/test-strategies-model.md, pattern 3). */
+#define CAP_HANG_S 300
+
+__attribute__((unused)) static const char *cap_test_name = "";
+__attribute__((unused)) static const char *cap_wait_what;
+
+static inline void cap_hang(int sig) {
+    (void)sig;
+    printf("\n  [HANG] %s: the hang limit passed%s%s\n", cap_test_name,
+           cap_wait_what ? " while waiting for " : "", cap_wait_what ? cap_wait_what : "");
+    fflush(stdout);
+    _exit(EXIT_FAILURE);
 }
 
-static inline int cap_wait_for(int (*cond)(void *), void *arg, int timeout_ms) {
-    long long until = cap_now_ms() + timeout_ms;
+/* Runs one capability test under the hang limit. */
+#define CAP_RUN(fn) do { \
+    signal(SIGALRM, cap_hang); \
+    cap_test_name = #fn; \
+    alarm(CAP_HANG_S); \
+    fn(); \
+    alarm(0); \
+} while (0)
+
+/* The one wait of the capability tests: polls @p cond every 10 ms, with no
+ * limit of its own; 0 the moment it holds, -1 as soon as it returns a
+ * negative value (it can no longer come).  Its own copy: the capability
+ * tests share no code with the unit tests. */
+static inline int cap_wait_for(int (*cond)(void *), void *arg) {
     for (;;) {
-        if (cond(arg)) return 0;
-        if (cap_now_ms() >= until) return -1;
+        int r = cond(arg);
+        if (r) return r > 0 ? 0 : -1;
         struct timespec step = { 0, 10 * 1000000L };
         while (nanosleep(&step, &step) != 0 && errno == EINTR) {}
     }
 }
+#define cap_wait_for(cond, arg) \
+    (cap_wait_what = #cond, (cap_wait_for)(cond, arg))
 
-/* 1 when process *@p pid is asleep (state S): blocked in poll() or read(). */
+/* 1 when process *@p pid is asleep (state S: blocked in poll() or read()),
+ * -1 when it has ended. */
 static inline int cap_asleep(void *pid) {
     char path[64], buf[512];
     snprintf(path, sizeof path, "/proc/%d/stat", (int)*(pid_t *)pid);
     FILE *f = fopen(path, "r");
-    if (!f) return 0;
+    if (!f) return -1;
     size_t n = fread(buf, 1, sizeof buf - 1, f);
     fclose(f);
     buf[n] = '\0';
     const char *end = strrchr(buf, ')');
-    return end && end[1] == ' ' && end[2] == 'S';
+    if (!end || end[1] != ' ' || end[2] == 'Z' || end[2] == 'X') return -1;
+    return end[2] == 'S';
 }
 
 #endif /* TUIKIT_CAP_COMMON_H */

@@ -23,6 +23,7 @@
 #include "tuikit/term.h"
 #include "tuikit/tty.h"
 
+#include <limits.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/time.h>
@@ -227,19 +228,19 @@ static void test_tg_readline_non_tty(void) {
 /* ── Additions made while carrying the tests over ────────────────────── */
 
 /* tg-cli's terminal_wait_key(): and the interruption it could not report. */
-static void on_alarm(int sig) { (void)sig; }
+static void on_signal(int sig) { (void)sig; }
 
 static void test_tty_wait(void) {
     int p[2];
     ASSERT_EQ_INT(pipe(p), 0, "pipe");
-    ASSERT_EQ_INT(tui_tty_wait(p[0], 30), 0, "timeout with no input");
+    ASSERT_EQ_INT(tui_tty_wait(p[0], 0), 0, "timeout with no input");
     ASSERT_EQ_INT(write(p[1], "x", 1), 1, "write");
-    ASSERT_EQ_INT(tui_tty_wait(p[0], 1000), 1, "input ready");
+    ASSERT_EQ_INT(tui_tty_wait(p[0], -1), 1, "input ready");
     ASSERT_EQ_INT(tui_tty_wait(p[0], -1), 1, "no limit, input ready");
     char c;
     ASSERT_EQ_INT(read(p[0], &c, 1), 1, "read");
     close(p[1]);
-    ASSERT_EQ_INT(tui_tty_wait(p[0], 1000), 1, "end of input: a read will not block");
+    ASSERT_EQ_INT(tui_tty_wait(p[0], -1), 1, "end of input: a read will not block");
     close(p[0]);
     errno = 0;
     ASSERT_EQ_INT(tui_tty_wait(p[0], 0), -1, "closed descriptor");
@@ -250,18 +251,22 @@ static void test_tty_wait(void) {
     ASSERT_EQ_INT(pipe(p), 0, "pipe");
     struct sigaction sa, old;
     memset(&sa, 0, sizeof(sa));
-    sa.sa_handler = on_alarm;
+    sa.sa_handler = on_signal;
     sigemptyset(&sa.sa_mask);
-    sigaction(SIGALRM, &sa, &old);
-    struct itimerval it;
-    memset(&it, 0, sizeof(it));
-    it.it_value.tv_usec = 50 * 1000;
-    setitimer(ITIMER_REAL, &it, NULL);
+    sigaction(SIGUSR1, &sa, &old);
+    pid_t waiter = getpid();
+    pid_t pid = fork();
+    ASSERT(pid >= 0, "fork");
+    if (pid == 0) {
+        if (test_wait_asleep(waiter) != 0) _exit(1);   /* blocked in the wait */
+        kill(waiter, SIGUSR1);
+        _exit(0);
+    }
     errno = 0;
-    int r = tui_tty_wait(p[0], 3000);
+    int r = tui_tty_wait(p[0], -1);              /* only the signal ends it */
     int e = errno;
-    sigaction(SIGALRM, &old, NULL);
-    alarm(60);                                   /* the suite's own alarm back */
+    sigaction(SIGUSR1, &old, NULL);
+    waitpid(pid, NULL, 0);
     ASSERT_EQ_INT(r, -1, "interrupted wait");
     ASSERT_EQ_INT(e, EINTR, "errno EINTR");
     close(p[0]);
@@ -286,17 +291,19 @@ static void test_escape_then_end_of_input(void) {
     tui_term_opts_init(&o);
     o.in_fd = o.out_fd = t.slave;
     o.flags = TUI_TERM_NO_SIGNALS;
+    o.esc_delay_ms = INT_MAX;                    /* unbounded: the ESC stays held */
     tui_term *term = tui_term_open(&o);
     ASSERT(term != NULL, "open");
     tpair_type(&t, "\033");
     /* Read the ESC in (it is then held for its delay); closing the master
      * first would let the kernel discard it with the rest of the input. */
-    ASSERT_EQ_INT(tui_term_wait(term, 20, NULL, 0, &ev), 0, "ESC held, no event yet");
+    ASSERT(test_wait_input(t.slave, 1) == 0, "the ESC has arrived");
+    ASSERT_EQ_INT(tui_term_wait(term, 0, NULL, 0, &ev), 0, "ESC held, no event yet");
     tpair_close_master(&t);
-    ASSERT_EQ_INT(tui_term_wait(term, 2000, NULL, 0, &ev), 1, "term_wait: an event");
+    ASSERT_EQ_INT(tui_term_wait(term, -1, NULL, 0, &ev), 1, "term_wait: an event");
     ASSERT_EQ_INT(ev.type, TUI_EV_KEY, "the ESC comes before the hang-up");
     ASSERT_EQ_INT(ev.key, TUI_KEY_ESC, "ESC");
-    ASSERT_EQ_INT(tui_term_wait(term, 2000, NULL, 0, &ev), 1, "then");
+    ASSERT_EQ_INT(tui_term_wait(term, -1, NULL, 0, &ev), 1, "then");
     ASSERT_EQ_INT(ev.type, TUI_EV_HANGUP, "the hang-up");
     tui_term_close(term);
     tpair_close(&t);
@@ -313,5 +320,5 @@ static const TestCase tests[] = {
 };
 
 int main(int argc, char **argv) {
-    return RUN_SUITE("compat", tests, 130, 60);
+    return RUN_SUITE("compat", tests, 130);
 }

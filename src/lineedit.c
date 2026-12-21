@@ -407,10 +407,10 @@ static int read_event(int fd, tui_decoder *d, tui_event *ev,
         if (tui_decoder_next(d, ev)) return 1;
         if (interrupt && *interrupt) return -3;
         int64_t now = tui__now_ms();
-        if (deadline >= 0 && now >= deadline) return -4;
+        if (deadline >= 0 && tui__wait_ms(-1, 0, deadline) == 0) return -4;
         if (!tui_decoder_pending(d)) pending_since = -1;
         else if (pending_since < 0) pending_since = now;
-        int wait = tui__esc_wait(now, pending_since, TUI_ESC_DELAY_DEFAULT, deadline);
+        int wait = tui__wait_ms(pending_since, TUI_ESC_DELAY_DEFAULT, deadline);
         if (wait == TUI__ESC_EXPIRED) {
             pending_since = -1;
             if (tui_decoder_timeout(d, ev)) return 1;
@@ -578,7 +578,7 @@ int tui_readline(const char *prompt, char *buf, size_t size, const tui_readline_
 
         tui_event ev;
         int r = read_event(o->in_fd, &d, &ev, o->interrupt,
-                           idle >= 0 ? tui__now_ms() + idle : -1);
+                           tui__deadline(idle));
         if (r == -3) { rc = TUI_READLINE_INTERRUPT; break; }
         if (r == -4) { rc = TUI_READLINE_TIMEOUT; break; }
         if (r <= 0) { rc = TUI_READLINE_EOF; break; }

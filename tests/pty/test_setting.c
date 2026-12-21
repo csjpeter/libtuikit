@@ -61,7 +61,7 @@ static void test_appearance(void) {
     PtySession *s = start();
     ASSERT(s != NULL, "start");
     pty_send_str(s, "s");
-    ASSERT_WAIT_FOR(s, "Listen port", 3000);
+    ASSERT_WAIT_FOR(s, "Listen port", TEST_NO_LIMIT);
     int tr, tc, dr, dc, ir, ic, hr, hc, br, bc, cr, cc, cur_r, cur_c;
     ASSERT_EQ_INT(find(s, "Listen port", &tr, &tc), 0, "title");
     ASSERT_EQ_INT(find(s, "The TCP port the server", &dr, &dc), 0, "description");
@@ -79,12 +79,12 @@ static void test_appearance(void) {
     ASSERT_EQ_INT(cur_c, ic + 4, "after the value");
     pty_send_str(s, "\t");
     int buttons[4] = { br, bc, cr, cc };
-    ASSERT_EQ_INT(pty_wait_until(s, ok_focused, buttons, 3000), 0, "Tab moves the focus to OK");
+    ASSERT_EQ_INT(pty_wait_until(s, ok_focused, buttons, TEST_NO_LIMIT), 0, "Tab moves the focus to OK");
     ASSERT_EQ_INT(pty_cursor(s, &cur_r, &cur_c), 0, "no cursor on a button");
     ASSERT(pty_cell_bg(s, br, bc + 2) != pty_cell_bg(s, cr, cc + 2) ||
            (pty_cell_attr(s, br, bc + 2) != pty_cell_attr(s, cr, cc + 2)), "OK is the focused one");
     pty_send_str(s, "\x1b");
-    ASSERT_WAIT_FOR(s, "setting: cancelled 8080", 3000);
+    ASSERT_WAIT_FOR(s, "setting: cancelled 8080", TEST_NO_LIMIT);
     pty_send_str(s, "q");
     pty_close(s);
 }
@@ -93,15 +93,15 @@ static void test_ok(void) {
     PtySession *s = start();
     ASSERT(s != NULL, "start");
     pty_send_str(s, "s");
-    ASSERT_WAIT_FOR(s, "Listen port", 3000);
+    ASSERT_WAIT_FOR(s, "Listen port", TEST_NO_LIMIT);
     pty_send_str(s, "\x7f" "9");           /* 8080 -> 808 -> 8089 */
-    ASSERT_WAIT_FOR(s, "8089", 3000);
+    ASSERT_WAIT_FOR(s, "8089", TEST_NO_LIMIT);
     pty_send_str(s, "\r");
-    ASSERT_WAIT_FOR(s, "setting: ok 8089", 3000);
-    ASSERT_WAIT_GONE(s, "Listen port", 3000);
+    ASSERT_WAIT_FOR(s, "setting: ok 8089", TEST_NO_LIMIT);
+    ASSERT_WAIT_GONE(s, "Listen port");
     /* Tab to OK, Enter. */
     pty_send_str(s, "s\t\r");
-    ASSERT_WAIT_FOR(s, "setting: ok 8080", 3000);
+    ASSERT_WAIT_FOR(s, "setting: ok 8080", TEST_NO_LIMIT);
     pty_send_str(s, "q");
     pty_close(s);
 }
@@ -110,10 +110,10 @@ static void test_cancel_button(void) {
     PtySession *s = start();
     ASSERT(s != NULL, "start");
     pty_send_str(s, "s");
-    ASSERT_WAIT_FOR(s, "Listen port", 3000);
+    ASSERT_WAIT_FOR(s, "Listen port", TEST_NO_LIMIT);
     pty_send_str(s, "77\t\t\r");           /* edit, Tab to OK, Tab to Cancel, Enter */
-    ASSERT_WAIT_FOR(s, "setting: cancelled 8080", 3000);
-    ASSERT_WAIT_GONE(s, "Listen port", 3000);
+    ASSERT_WAIT_FOR(s, "setting: cancelled 8080", TEST_NO_LIMIT);
+    ASSERT_WAIT_GONE(s, "Listen port");
     pty_send_str(s, "q");
     pty_close(s);
 }
@@ -122,10 +122,10 @@ static void test_esc(void) {
     PtySession *s = start();
     ASSERT(s != NULL, "start");
     pty_send_str(s, "s");
-    ASSERT_WAIT_FOR(s, "Listen port", 3000);
+    ASSERT_WAIT_FOR(s, "Listen port", TEST_NO_LIMIT);
     pty_send_str(s, "5\x1b");
-    ASSERT_WAIT_FOR(s, "setting: cancelled 8080", 3000);
-    ASSERT_WAIT_GONE(s, "Listen port", 3000);
+    ASSERT_WAIT_FOR(s, "setting: cancelled 8080", TEST_NO_LIMIT);
+    ASSERT_WAIT_GONE(s, "Listen port");
     pty_send_str(s, "q");
     pty_close(s);
 }
@@ -134,9 +134,9 @@ static void test_refused_value(void) {
     PtySession *s = start();
     ASSERT(s != NULL, "start");
     pty_send_str(s, "s");
-    ASSERT_WAIT_FOR(s, "Listen port", 3000);
+    ASSERT_WAIT_FOR(s, "Listen port", TEST_NO_LIMIT);
     pty_send_str(s, "x\r");                /* 8080x: refused */
-    ASSERT_WAIT_FOR(s, "Not a port: use 1-65535", 3000);
+    ASSERT_WAIT_FOR(s, "Not a port: use 1-65535", TEST_NO_LIMIT);
     ASSERT(pty_screen_contains(s, "Listen port"), "the dialog stays open");
     ASSERT(!pty_screen_contains(s, "setting: ok"), "nothing was accepted");
     int er, ec, dr, dc, ir, ic, cur_r, cur_c;
@@ -148,13 +148,13 @@ static void test_refused_value(void) {
     ASSERT_EQ_INT(pty_cell_attr(s, er, ec) & PTY_ATTR_BOLD, PTY_ATTR_BOLD, "bold, as the role is");
     /* Refused from the OK button: the focus goes back to the input. */
     pty_send_str(s, "\t\r");
-    ASSERT_WAIT_FOR(s, "Not a port: use 1-65535", 3000);
+    ASSERT_WAIT_FOR(s, "Not a port: use 1-65535", TEST_NO_LIMIT);
     ASSERT_EQ_INT(pty_cursor(s, &cur_r, &cur_c), 1, "the cursor is back in the input");
     ASSERT_EQ_INT(cur_r, ir, "on the input row");
     pty_send_str(s, "\x7f");               /* typing clears the reason; the value is valid again */
-    ASSERT_WAIT_GONE(s, "Not a port", 3000);
+    ASSERT_WAIT_GONE(s, "Not a port");
     pty_send_str(s, "\r");
-    ASSERT_WAIT_FOR(s, "setting: ok 8080", 3000);
+    ASSERT_WAIT_FOR(s, "setting: ok 8080", TEST_NO_LIMIT);
     pty_send_str(s, "q");
     pty_close(s);
 }
@@ -168,5 +168,5 @@ static const TestCase tests[] = {
 };
 
 int main(int argc, char **argv) {
-    return RUN_SUITE("setting", tests, 20, 120);
+    return RUN_SUITE("setting", tests, 20);
 }

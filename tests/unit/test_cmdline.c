@@ -272,5 +272,5 @@ static const TestCase tests[] = {
 };
 
 int main(int argc, char **argv) {
-    return RUN_SUITE("cmdline", tests, 80, 60);
+    return RUN_SUITE("cmdline", tests, 80);
 }
