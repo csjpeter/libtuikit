@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (c) 2026 Peter Csaszar (Császár Péter) */
-/* Created: 2026-12-23 */
+/* Created: 2026-12-22 */
 /* Unit tests of tui_table scrolling: section rows stay above the first row of their block. */
 
 #include "test_helpers.h"
