@@ -781,7 +781,59 @@ static void test_failures(void) {
     }
 }
 
+/* TUI-181: the scans of a big document grow with its size.  Quadratic, these
+ * documents take minutes; the test has no clock, the hang limit is the bound. */
+static char *repeat_text(const char *unit, size_t times) {
+    size_t u = strlen(unit);
+    char *s = malloc(u * times + 1);
+    if (!s) return NULL;
+    for (size_t i = 0; i < times; i++) memcpy(s + i * u, unit, u);
+    s[u * times] = '\0';
+    return s;
+}
+
+static void test_big_documents(void) {
+    char a88[89];
+    memset(a88, 'a', 88);
+    a88[88] = '\0';
+    char unit[200];
+    snprintf(unit, sizeof unit, "| [%s](t) |\n", a88);
+    char *links = repeat_text(unit, 8000);        /* about 0.8 MB */
+    ASSERT(links != NULL, "memory");
+    tui_mddoc d;
+    ASSERT_EQ_INT(tui_mddoc_open(&d, NULL, links), 0, "a big table of cut links opens");
+    Fx f;
+    ASSERT_EQ_INT(fx_open(&f, 24, 80), 0, "fixture");
+    fx_draw(&f, &d);
+    fx_close(&f);
+    tui_mddoc_free(&d);
+    free(links);
+
+    char *emph = repeat_text("*a ", 400000);      /* 1.2 MB, one paragraph */
+    ASSERT(emph != NULL, "memory");
+    tui_buf out;
+    tui_buf_init(&out);
+    ASSERT_EQ_INT(tui_md_render(emph, 80, 0, &out), 0, "unclosed emphasis renders");
+    tui_buf_free(&out);
+    free(emph);
+
+    char *bold = repeat_text("**a ", 300000);    /* openers with no closing pair */
+    ASSERT(bold != NULL, "memory");
+    tui_buf_init(&out);
+    ASSERT_EQ_INT(tui_md_render(bold, 80, 0, &out), 0, "unclosed bold renders");
+    tui_buf_free(&out);
+    free(bold);
+
+    char *ticks = repeat_text("[`a ", 300000);    /* openers with no closer */
+    ASSERT(ticks != NULL, "memory");
+    tui_buf_init(&out);
+    ASSERT_EQ_INT(tui_md_render(ticks, 80, 0, &out), 0, "unclosed code and bracket render");
+    tui_buf_free(&out);
+    free(ticks);
+}
+
 static const TestCase tests[] = {
+    TEST_CASE(test_big_documents),
     TEST_CASE(test_full_screen),
     TEST_CASE(test_scroll_keys),
     TEST_CASE(test_search),

@@ -8,6 +8,7 @@
 #include "tuikit/text.h"
 
 #include <errno.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -54,7 +55,26 @@ static void put(tui_buf *o, char c) { tui_buf_append(o, &c, 1); }
 
 /* ---- inline ---------------------------------------------------------- */
 
+/* The first @p ch at or after a start, remembered: a later start that lies
+ * between the search's start and its answer (or after a miss) gets the same
+ * answer without a new scan, so a run of openers costs one scan, not one each. */
+typedef struct { size_t from, pos; int valid; } nextch;
+
+static size_t next_ch(nextch *c, const char *s, size_t n, size_t start, char ch) {
+    if (c->valid && start >= c->from && start <= c->pos)
+        return c->pos;
+    const char *f = start < n ? memchr(s + start, ch, n - start) : NULL;
+    c->from = start;
+    c->pos = f ? (size_t)(f - s) : n;
+    c->valid = 1;
+    return c->pos;
+}
+
 static void inline_conv(const char *s, size_t n, tui_buf *o) {
+    nextch tick = {0, 0, 0}, rbr = {0, 0, 0}, rpa = {0, 0, 0};
+    /* The opener from which a search for a closing mark ran to the end of the
+     * text and found none: no later opener can find one either. */
+    size_t bold_miss[2] = {SIZE_MAX, SIZE_MAX}, ital_miss[2] = {SIZE_MAX, SIZE_MAX};
     for (size_t i = 0; i < n; i++) {
         char c = s[i];
         if (c == '\\' && i + 1 < n && strchr("\\`*_[]()#|>-+.!:", s[i + 1])) {
@@ -62,9 +82,7 @@ static void inline_conv(const char *s, size_t n, tui_buf *o) {
             continue;
         }
         if (c == '`') {
-            size_t j = i + 1;
-            while (j < n && s[j] != '`')
-                j++;
+            size_t j = next_ch(&tick, s, n, i + 1, '`');
             if (j < n) {
                 put(o, TUI_MD_CODE);
                 tui_buf_append(o, s + i + 1, j - i - 1);
@@ -74,9 +92,15 @@ static void inline_conv(const char *s, size_t n, tui_buf *o) {
             }
         }
         if ((c == '*' || c == '_') && i + 1 < n && s[i + 1] == c) {
+            int k = c == '*' ? 0 : 1;
             size_t j = i + 2;
-            while (j + 1 < n && !(s[j] == c && s[j + 1] == c))
-                j++;
+            if (i < bold_miss[k]) {
+                while (j + 1 < n && !(s[j] == c && s[j + 1] == c))
+                    j++;
+                if (j + 1 >= n) bold_miss[k] = i;
+            } else {
+                j = n;
+            }
             if (j + 1 < n && j > i + 2) {
                 put(o, TUI_MD_BOLD);
                 inline_conv(s + i + 2, j - i - 2, o);
@@ -87,9 +111,15 @@ static void inline_conv(const char *s, size_t n, tui_buf *o) {
         }
         if ((c == '*' || c == '_') && i + 1 < n && s[i + 1] != ' ' &&
             (c == '*' || i == 0 || s[i - 1] == ' ')) {
+            int k = c == '*' ? 0 : 1;
             size_t j = i + 1;
-            while (j < n && !(s[j] == c && s[j - 1] != ' '))
-                j++;
+            if (i < ital_miss[k]) {
+                while (j < n && !(s[j] == c && s[j - 1] != ' '))
+                    j++;
+                if (j >= n) ital_miss[k] = i;
+            } else {
+                j = n;
+            }
             /* An underscore closes only at a word end: snake_case stays. */
             if (j < n && (c == '*' || j + 1 == n ||
                           !((s[j + 1] >= 'a' && s[j + 1] <= 'z') ||
@@ -103,9 +133,11 @@ static void inline_conv(const char *s, size_t n, tui_buf *o) {
             }
         }
         if (c == '[') {
-            const char *rb = memchr(s + i, ']', n - i);
-            if (rb && (size_t)(rb - s) + 1 < n && rb[1] == '(') {
-                const char *rp = memchr(rb + 2, ')', n - (size_t)(rb + 2 - s));
+            size_t rbi = next_ch(&rbr, s, n, i, ']');
+            const char *rb = rbi < n ? s + rbi : NULL;
+            if (rb && rbi + 1 < n && rb[1] == '(') {
+                size_t rpi = next_ch(&rpa, s, n, rbi + 2, ')');
+                const char *rp = rpi < n ? s + rpi : NULL;
                 if (rp) {
                     inline_conv(s + i + 1, (size_t)(rb - s) - i - 1, o);
                     tui_buf_append(o, " (", 2);

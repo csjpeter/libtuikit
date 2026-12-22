@@ -62,7 +62,7 @@ typedef struct mdd {
     int           *heads, *levels;
     int            nh;
     mdlink        *links;
-    int            nlinks, sel;
+    int            nlinks, linkcap, sel;
     /* the search */
     char           query[256];
     size_t         match;    /* where the current match starts */
@@ -138,14 +138,19 @@ static void free_links(mdd *m) {
     }
     free(m->links);
     m->links = NULL;
-    m->nlinks = 0;
+    m->nlinks = m->linkcap = 0;
     m->sel = -1;
 }
 
 static int add_link(mdd *m, const char *label, size_t ln, const char *target, size_t tn) {
-    mdlink *l = realloc(m->links, (size_t)(m->nlinks + 1) * sizeof *l);
-    if (!l) return -1;
-    m->links = l;
+    mdlink *l;
+    if (m->nlinks == m->linkcap) {
+        int cap = m->linkcap ? m->linkcap * 2 : 16;
+        l = realloc(m->links, (size_t)cap * sizeof *l);
+        if (!l) return -1;
+        m->links = l;
+        m->linkcap = cap;
+    }
     tui_buf b;
     tui_buf_init(&b);
     char *lab = tui__md_inline_plain(label, ln, &b) == 0 ? dup_s(b.data) : NULL;
@@ -229,10 +234,16 @@ static size_t match_flex(const char *s, const char *pat) {
     return (size_t)(p - s);
 }
 
+#define PLACE_WINDOW 512
+
 /* Finds each link in the rendering, in order: "label (target)". */
 static void place_links(mdd *m) {
     const char *t = m->plain.data ? m->plain.data : "";
     size_t from = 0;
+    /* A link that is not in the rendering (its cell was cut) is looked for up
+     * to the end of the text; after the budget is spent such a search looks
+     * only a window ahead, so the work stays linear in the document. */
+    size_t budget = 2 * m->plain.len + 4096;
     tui_buf pat;
     tui_buf_init(&pat);
     for (int i = 0; i < m->nlinks; i++) {
@@ -240,13 +251,21 @@ static void place_links(mdd *m) {
         tui_buf_reset(&pat);
         tui_buf_printf(&pat, "%s (%s)", l->label, l->target);
         l->at = l->end = 0;
-        for (size_t k = from; pat.data && k < m->plain.len; k++) {
+        size_t stop = m->plain.len;
+        if (budget < stop - from && stop - from > PLACE_WINDOW)
+            stop = from + PLACE_WINDOW;
+        size_t k = from;
+        for (; pat.data && k < stop; k++) {
             size_t len = match_flex(t + k, pat.data);
             if (len) {
                 l->at = k;
                 l->end = from = k + len;
                 break;
             }
+        }
+        if (l->end == 0) {
+            size_t used = k - from;
+            budget = used < budget ? budget - used : 0;
         }
     }
     tui_buf_free(&pat);
