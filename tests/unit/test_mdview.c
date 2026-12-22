@@ -13,6 +13,9 @@
 #include "tuikit/tuikit.h"
 
 #include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 int g_tests_run = 0;
 int g_tests_failed = 0;
@@ -579,6 +582,31 @@ static void test_view_empty_and_misc(void) {
     fx_close(&f);
 }
 
+/* TUI-180: the padding of a legend is bounded by the view, so the output is a
+ * constant times the input; the size is checked, not the time. */
+static void test_legend_bounded(void) {
+    enum { M = 2000, W = 1000 };
+    size_t cap = 64 + M + 2 * W + 16;
+    char *md = malloc(cap + 16);
+    ASSERT_EQ_INT(md != NULL, 1, "alloc");
+    size_t n = (size_t)snprintf(md, cap, "T\n: `");
+    memset(md + n, 'x', M);
+    n += M;
+    n += (size_t)snprintf(md + n, cap - n, "` ");
+    for (int i = 0; i < W; i++) {
+        memcpy(md + n, " a", 2);
+        n += 2;
+    }
+    md[n] = 0;
+    tui_buf b;
+    tui_buf_init(&b);
+    ASSERT_EQ_INT(tui_md_render(md, 80, 0, &b), 0, "render");
+    ASSERT_EQ_INT(b.len < 4 * n + 1024, 1, "output is a constant times the input");
+    ASSERT_EQ_INT(strstr(b.data, "xxxx") != NULL, 1, "the mark is kept");
+    tui_buf_free(&b);
+    free(md);
+}
+
 static const TestCase tests[] = {
     TEST_CASE(test_empty_and_args),
     TEST_CASE(test_headings),
@@ -598,6 +626,7 @@ static const TestCase tests[] = {
     TEST_CASE(test_view_scroll_and_keys),
     TEST_CASE(test_view_resize_and_reflow),
     TEST_CASE(test_view_empty_and_misc),
+    TEST_CASE(test_legend_bounded),
 };
 
 int main(int argc, char **argv) {

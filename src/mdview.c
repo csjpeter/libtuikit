@@ -494,8 +494,19 @@ static void dl_line(md_st *st, const char *s, size_t n, dl_place at) {
     size_t me, tx;
     if (legend_entry(s, n, &me, &tx)) {
         inline_conv(s, me, &p1);
-        spaces(&p1, markw - conv_width(s, me) + 2);
-        spaces(&p2, col + markw + 2);
+        if (col + markw + 2 > st->width / 2) {
+            /* A mark too wide to align the text beside it (the padding is
+             * bounded by the view, not by the document): the mark takes a
+             * line of its own and the text is indented under the term. */
+            tui_buf_puts(&st->o, cstr(&p1));
+            put(&st->o, '\n');
+            tui_buf_reset(&p1);
+            spaces(&p1, col + 2);
+            spaces(&p2, col + 2);
+        } else {
+            spaces(&p1, markw - conv_width(s, me) + 2);
+            spaces(&p2, col + markw + 2);
+        }
         inline_conv(s + tx, n - tx, &cv);
     } else {
         spaces(&p2, col);
