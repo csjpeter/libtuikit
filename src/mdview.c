@@ -143,16 +143,21 @@ static size_t conv_link(inl *x, size_t i) {
     return rp;
 }
 
-static size_t conv_at(inl *x, size_t i) {
+/* Whether an emphasis mark may open at @p i (@p pair: a doubled one). */
+static int opens(const inl *x, size_t i, int pair) {
     const char *s = x->s;
-    size_t n = x->n, r = NO_MATCH;
     char c = s[i];
+    if ((c != '*' && c != '_') || i + 1 >= x->n) return 0;
+    if (pair) return s[i + 1] == c;
+    return s[i + 1] != ' ' && (c == '*' || i == 0 || s[i - 1] == ' ');
+}
+
+static size_t conv_at(inl *x, size_t i) {
+    size_t r = NO_MATCH;
+    char c = x->s[i];
     if (c == '`') r = conv_code(x, i);
-    if (r == NO_MATCH && (c == '*' || c == '_') && i + 1 < n && s[i + 1] == c)
-        r = conv_bold(x, i);
-    if (r == NO_MATCH && (c == '*' || c == '_') && i + 1 < n && s[i + 1] != ' ' &&
-        (c == '*' || i == 0 || s[i - 1] == ' '))
-        r = conv_italic(x, i);
+    if (r == NO_MATCH && opens(x, i, 1)) r = conv_bold(x, i);
+    if (r == NO_MATCH && opens(x, i, 0)) r = conv_italic(x, i);
     if (r == NO_MATCH && c == '[') r = conv_link(x, i);
     return r;
 }
