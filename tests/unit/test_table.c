@@ -519,6 +519,34 @@ static void key(tui_event *ev, tui_key k) {
     ev->key = k;
 }
 
+static void test_table_heading_stays_above_first_row(void) {
+    static const Item items[] = {
+        { "",  "head", "", 0, 1, NULL, { 0, 0, 0 } },   /* 0 section */
+        { "a", "a", "", 1, 0, NULL, { 0, 0, 0 } },
+        { "b", "b", "", 2, 0, NULL, { 0, 0, 0 } },
+        { "c", "c", "", 3, 0, NULL, { 0, 0, 0 } },
+        { "d", "d", "", 4, 0, NULL, { 0, 0, 0 } },
+        { "e", "e", "", 5, 0, NULL, { 0, 0, 0 } },
+        { "f", "f", "", 6, 0, NULL, { 0, 0, 0 } },
+    };
+    tui_table_model m = { model_row, model_cell, (void *)items };
+    tui_table t;
+    tui_table_init(&t, g_cols, 4, &m);
+    tui_table_set_count(&t, 7);
+    tui_listview_set_viewport(&t.lv, 3);
+    tui_table_select(&t, 6);
+    ASSERT_EQ_INT(t.lv.scroll_top, 4, "scrolled down");
+    tui_table_select(&t, 0);
+    ASSERT_EQ_INT(tui_table_selected(&t), 1, "settled on the first data row");
+    ASSERT_EQ_INT(t.lv.scroll_top, 0, "select: the heading is on the screen");
+    tui_table_select(&t, 6);
+    tui_event ev;
+    key(&ev, TUI_KEY_UP);
+    for (int i = 0; i < 5; i++) tui_table_handle(&t, &ev);
+    ASSERT_EQ_INT(tui_table_selected(&t), 1, "Up reached the first data row");
+    ASSERT_EQ_INT(t.lv.scroll_top, 0, "Up: the heading is on the screen");
+}
+
 static void test_table_navigation_skips_sections(void) {
     static const Item items[] = {
         { "",  "head", "", 0, 1, NULL, { 0, 0, 0 } },   /* 0 section */
@@ -1584,6 +1612,7 @@ static const TestCase tests[] = {
     TEST_CASE(test_table_span_plain_text),
     TEST_CASE(test_table_span_does_not_widen),
     TEST_CASE(test_table_navigation_skips_sections),
+    TEST_CASE(test_table_heading_stays_above_first_row),
     TEST_CASE(test_table_counters_message_and_single_row),
     TEST_CASE(test_table_plain_text),
     TEST_CASE(test_table_limits),

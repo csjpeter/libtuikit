@@ -314,6 +314,17 @@ static int settle(const tui_table *t, int index, int dir) {
     return r;
 }
 
+/* Brings the section rows directly above the selected row into view, as long
+ * as the selected row stays visible. */
+static void reveal_sections(tui_table *t) {
+    int sel = t->lv.selected;
+    if (sel < 0) return;
+    int first = sel;
+    while (first > 0 && !selectable(t, first - 1)) first--;
+    if (first < t->lv.scroll_top && sel - first < t->lv.rows_visible)
+        t->lv.scroll_top = first;
+}
+
 void tui_table_set_count(tui_table *t, int count) {
     if (!t) return;
     tui_listview_set_count(&t->lv, count);
@@ -325,7 +336,10 @@ void tui_table_set_count(tui_table *t, int count) {
     if (t->lv.count > 0) {
         int s = settle(t, t->lv.selected, 1);
         t->lv.selected = s;
-        if (s >= 0) tui_listview_reveal_selected(&t->lv);
+        if (s >= 0) {
+            tui_listview_reveal_selected(&t->lv);
+            reveal_sections(t);
+        }
     }
 }
 
@@ -336,6 +350,7 @@ void tui_table_select(tui_table *t, int index) {
     int s = settle(t, index, index >= t->lv.selected ? 1 : -1);
     if (s < 0) return;
     tui_listview_select(&t->lv, s);
+    reveal_sections(t);
 }
 
 int tui_table_selected(const tui_table *t) {
@@ -412,7 +427,10 @@ int tui_table_handle(tui_table *t, const tui_event *ev) {
     /* Section rows are passed over; when there is nothing selectable that
      * way the search turns back, and ends on the row it started from. */
     int s = settle(t, target, dir);
-    if (s >= 0) tui_listview_select(&t->lv, s);
+    if (s >= 0) {
+        tui_listview_select(&t->lv, s);
+        reveal_sections(t);
+    }
     return 1;
 }
 
