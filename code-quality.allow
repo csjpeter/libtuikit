@@ -39,7 +39,6 @@ branches	src/lineedit.c	tui_lineedit_handle	56	past the check when the list was 
 branches	src/lineedit.c	tui_readline	22	past the check when the list was made
 branches	src/mdview.c	block_pass	26	past the check when the list was made
 branches	src/mdview.c	finish	17	past the check when the list was made
-branches	src/mdview.c	inline_conv	41	past the check when the list was made
 branches	src/mdview.c	table_out	41	past the check when the list was made
 branches	src/mdview.c	wrap_into	16	past the check when the list was made
 branches	src/menu.c	layout	37	past the check when the list was made
@@ -76,7 +75,6 @@ depth	src/dialog.c	tui_dialog_render	4	past the check when the list was made
 depth	src/htmlrender.c	end_ent	4	past the check when the list was made
 depth	src/htmlrender.c	parse	4	past the check when the list was made
 depth	src/htmlrender.c	table_out	5	past the check when the list was made
-depth	src/mdview.c	inline_conv	4	past the check when the list was made
 depth	src/mdview.c	table_out	5	past the check when the list was made
 depth	src/textedit.c	tui_textedit_handle	4	past the check when the list was made
 depth	src/tty.c	tui_tty_read_key	4	past the check when the list was made

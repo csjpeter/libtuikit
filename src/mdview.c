@@ -8,6 +8,7 @@
 #include "tuikit/text.h"
 
 #include <errno.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -54,69 +55,124 @@ static void put(tui_buf *o, char c) { tui_buf_append(o, &c, 1); }
 
 /* ---- inline ---------------------------------------------------------- */
 
+/* The first @p ch at or after a start, remembered: a later start that lies
+ * between the search's start and its answer (or after a miss) gets the same
+ * answer without a new scan, so a run of openers costs one scan, not one each. */
+typedef struct { size_t from, pos; int valid; } nextch;
+
+static size_t next_ch(nextch *c, const char *s, size_t n, size_t start, char ch) {
+    if (c->valid && start >= c->from && start <= c->pos)
+        return c->pos;
+    const char *f = start < n ? memchr(s + start, ch, n - start) : NULL;
+    c->from = start;
+    c->pos = f ? (size_t)(f - s) : n;
+    c->valid = 1;
+    return c->pos;
+}
+
+typedef struct {
+    const char *s;
+    size_t n;
+    tui_buf *o;
+    nextch tick, rbr, rpa;
+    /* The opener from which a search for a closing mark ran to the end of
+     * the text and found none: no later opener can find one either. */
+    size_t bold_miss[2], ital_miss[2];
+} inl;
+
+#define NO_MATCH SIZE_MAX
+
+static void inline_conv(const char *s, size_t n, tui_buf *o);
+
+static int is_alnum(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+}
+
+/* Each construct returns the index of its last character, or NO_MATCH. */
+static size_t conv_code(inl *x, size_t i) {
+    size_t j = next_ch(&x->tick, x->s, x->n, i + 1, '`');
+    if (j >= x->n) return NO_MATCH;
+    put(x->o, TUI_MD_CODE);
+    tui_buf_append(x->o, x->s + i + 1, j - i - 1);
+    put(x->o, TUI_MD_OFF);
+    return j;
+}
+
+static size_t conv_bold(inl *x, size_t i) {
+    const char *s = x->s;
+    size_t n = x->n, j = i + 2;
+    char c = s[i];
+    size_t *miss = &x->bold_miss[c == '*' ? 0 : 1];
+    if (i >= *miss) return NO_MATCH;
+    while (j + 1 < n && !(s[j] == c && s[j + 1] == c))
+        j++;
+    if (j + 1 >= n) *miss = i;
+    if (j + 1 >= n || j <= i + 2) return NO_MATCH;
+    put(x->o, TUI_MD_BOLD);
+    inline_conv(s + i + 2, j - i - 2, x->o);
+    put(x->o, TUI_MD_OFF);
+    return j + 1;
+}
+
+static size_t conv_italic(inl *x, size_t i) {
+    const char *s = x->s;
+    size_t n = x->n, j = i + 1;
+    char c = s[i];
+    size_t *miss = &x->ital_miss[c == '*' ? 0 : 1];
+    if (i >= *miss) return NO_MATCH;
+    while (j < n && !(s[j] == c && s[j - 1] != ' '))
+        j++;
+    if (j >= n) *miss = i;
+    /* An underscore closes only at a word end: snake_case stays. */
+    if (j >= n || (c == '_' && j + 1 != n && is_alnum(s[j + 1]))) return NO_MATCH;
+    put(x->o, TUI_MD_ITALIC);
+    inline_conv(s + i + 1, j - i - 1, x->o);
+    put(x->o, TUI_MD_OFF);
+    return j;
+}
+
+static size_t conv_link(inl *x, size_t i) {
+    size_t rb = next_ch(&x->rbr, x->s, x->n, i, ']');
+    if (rb + 1 >= x->n || x->s[rb + 1] != '(') return NO_MATCH;
+    size_t rp = next_ch(&x->rpa, x->s, x->n, rb + 2, ')');
+    if (rp >= x->n) return NO_MATCH;
+    inline_conv(x->s + i + 1, rb - i - 1, x->o);
+    tui_buf_append(x->o, " (", 2);
+    tui_buf_append(x->o, x->s + rb + 2, rp - rb - 2);
+    put(x->o, ')');
+    return rp;
+}
+
+/* Whether an emphasis mark may open at @p i (@p pair: a doubled one). */
+static int opens(const inl *x, size_t i, int pair) {
+    const char *s = x->s;
+    char c = s[i];
+    if ((c != '*' && c != '_') || i + 1 >= x->n) return 0;
+    if (pair) return s[i + 1] == c;
+    return s[i + 1] != ' ' && (c == '*' || i == 0 || s[i - 1] == ' ');
+}
+
+static size_t conv_at(inl *x, size_t i) {
+    size_t r = NO_MATCH;
+    char c = x->s[i];
+    if (c == '`') r = conv_code(x, i);
+    if (r == NO_MATCH && opens(x, i, 1)) r = conv_bold(x, i);
+    if (r == NO_MATCH && opens(x, i, 0)) r = conv_italic(x, i);
+    if (r == NO_MATCH && c == '[') r = conv_link(x, i);
+    return r;
+}
+
 static void inline_conv(const char *s, size_t n, tui_buf *o) {
+    inl x = {s, n, o, {0, 0, 0}, {0, 0, 0}, {0, 0, 0},
+             {SIZE_MAX, SIZE_MAX}, {SIZE_MAX, SIZE_MAX}};
     for (size_t i = 0; i < n; i++) {
-        char c = s[i];
-        if (c == '\\' && i + 1 < n && strchr("\\`*_[]()#|>-+.!:", s[i + 1])) {
+        if (s[i] == '\\' && i + 1 < n && strchr("\\`*_[]()#|>-+.!:", s[i + 1])) {
             put(o, s[++i]);
             continue;
         }
-        if (c == '`') {
-            size_t j = i + 1;
-            while (j < n && s[j] != '`')
-                j++;
-            if (j < n) {
-                put(o, TUI_MD_CODE);
-                tui_buf_append(o, s + i + 1, j - i - 1);
-                put(o, TUI_MD_OFF);
-                i = j;
-                continue;
-            }
-        }
-        if ((c == '*' || c == '_') && i + 1 < n && s[i + 1] == c) {
-            size_t j = i + 2;
-            while (j + 1 < n && !(s[j] == c && s[j + 1] == c))
-                j++;
-            if (j + 1 < n && j > i + 2) {
-                put(o, TUI_MD_BOLD);
-                inline_conv(s + i + 2, j - i - 2, o);
-                put(o, TUI_MD_OFF);
-                i = j + 1;
-                continue;
-            }
-        }
-        if ((c == '*' || c == '_') && i + 1 < n && s[i + 1] != ' ' &&
-            (c == '*' || i == 0 || s[i - 1] == ' ')) {
-            size_t j = i + 1;
-            while (j < n && !(s[j] == c && s[j - 1] != ' '))
-                j++;
-            /* An underscore closes only at a word end: snake_case stays. */
-            if (j < n && (c == '*' || j + 1 == n ||
-                          !((s[j + 1] >= 'a' && s[j + 1] <= 'z') ||
-                            (s[j + 1] >= 'A' && s[j + 1] <= 'Z') ||
-                            (s[j + 1] >= '0' && s[j + 1] <= '9')))) {
-                put(o, TUI_MD_ITALIC);
-                inline_conv(s + i + 1, j - i - 1, o);
-                put(o, TUI_MD_OFF);
-                i = j;
-                continue;
-            }
-        }
-        if (c == '[') {
-            const char *rb = memchr(s + i, ']', n - i);
-            if (rb && (size_t)(rb - s) + 1 < n && rb[1] == '(') {
-                const char *rp = memchr(rb + 2, ')', n - (size_t)(rb + 2 - s));
-                if (rp) {
-                    inline_conv(s + i + 1, (size_t)(rb - s) - i - 1, o);
-                    tui_buf_append(o, " (", 2);
-                    tui_buf_append(o, rb + 2, (size_t)(rp - rb - 2));
-                    put(o, ')');
-                    i = (size_t)(rp - s);
-                    continue;
-                }
-            }
-        }
-        put(o, c);
+        size_t r = conv_at(&x, i);
+        if (r == NO_MATCH) put(o, s[i]);
+        else i = r;
     }
 }
 

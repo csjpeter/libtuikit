@@ -544,6 +544,10 @@ function(tuikit_write_changelog _pkg)
 "${_pkg} (${TUIKIT_VERSION}) stable; urgency=medium
 
   * Build from git commit ${TUIKIT_GIT_COMMIT}.
+  * 0.3.6: the Markdown box and tui_md_render take time about linear in the
+    document (TUI-181): the scans for a closing mark, a closing bracket and
+    a link in the rendering no longer start again for each opener.  No
+    interface change.
   * 0.3.5: the view description is Markdown in the document box, its
     definitions with a hanging indent (TUI-169): tui_mdview renders
     definition lists (a term, then ": " lines), wide with the term beside
