@@ -373,6 +373,10 @@ static void cap_header(void) {
     CHECK_INT(tui_header_set_notice(&h, "Note", TUI_STYLE_DEFAULT), -1, "an information refused");
     CHECK_INT(tui_header_set_notice(&h, "Busy", TUI_STYLE_PROGRESS), -1, "progress refused");
     CHECK_STR(tui_header_notice(&h), "", "none of them shows");
+    CHECK_INT(tui_header_set_notice_role(&h, "Slow", TUI_ROLE_WARNING), -1, "a role other than error refused");
+    CHECK_INT(tui_header_set_notice_role(&h, "Role", TUI_ROLE_ERROR), 0, "the error role");
+    CHECK_STR(tui_header_notice(&h), "Role", "notice by role");
+    CHECK_INT(tui_header_set_notice_role(&h, NULL, TUI_ROLE_OK), 0, "clearing takes any role");
     CHECK_INT(tui_header_set_notice(&h, "Send failed", TUI_STYLE_ERROR), 0, "an error");
     CHECK_STR(tui_header_notice(&h), "Send failed", "notice");
     tui_header_format(&h, 60, out, sizeof out);

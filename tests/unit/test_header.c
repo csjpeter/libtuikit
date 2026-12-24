@@ -16,6 +16,8 @@
 
 #include <errno.h>
 #include <stdlib.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 int g_tests_run = 0;
 int g_tests_failed = 0;
@@ -367,6 +369,57 @@ static void test_render_error_warning_info_none(void) {
     tui_screen_free(scr);
 }
 
+/* A scheme named by the user's tuikit.conf, whose error role is green. */
+static int write_text(const char *path, const char *text) {
+    FILE *f = fopen(path, "w");
+    if (!f) return -1;
+    fputs(text, f);
+    return fclose(f);
+}
+
+/* The notice by role does not depend on the scheme at the call: a style
+ * taken before the scheme was loaded again is refused, the role is not
+ * (TUI-183). */
+static void test_notice_role_survives_scheme_reload(void) {
+    char dir[256], path[300];
+    snprintf(dir, sizeof dir, "%s/header-reload-%d", TUIKIT_TEST_TMPDIR, (int)getpid());
+    snprintf(path, sizeof path, "%s/tuikit", dir);
+    ASSERT(mkdir(dir, 0700) == 0 || errno == EEXIST, "dir");
+    ASSERT(mkdir(path, 0700) == 0 || errno == EEXIST, "tuikit dir");
+    snprintf(path, sizeof path, "%s/tuikit/schemes", dir);
+    ASSERT(mkdir(path, 0700) == 0 || errno == EEXIST, "schemes dir");
+    snprintf(path, sizeof path, "%s/tuikit/schemes/green.scheme", dir);
+    ASSERT_EQ_INT(write_text(path, "error = green\n"), 0, "scheme written");
+    snprintf(path, sizeof path, "%s/tuikit/tuikit.conf", dir);
+    ASSERT_EQ_INT(write_text(path, "scheme = green\n"), 0, "conf written");
+
+    tui_style before = TUI_STYLE_ERROR;
+    setenv("XDG_CONFIG_HOME", dir, 1);
+    ASSERT_EQ_INT(tui_scheme_init(), 0, "the second scheme loads");
+    ASSERT_EQ_INT(tui_scheme_style(TUI_ROLE_ERROR).fg, TUI_GREEN, "the error role is green now");
+
+    tui_header h;
+    tui_header_init(&h);
+    ASSERT_EQ_INT(tui_header_set_notice(&h, "old", before), -1, "a style of the old scheme is refused");
+    ASSERT_EQ_INT(errno, EINVAL, "EINVAL");
+    ASSERT_EQ_INT(tui_header_set_notice_role(&h, "new", TUI_ROLE_ERROR), 0, "the role is accepted");
+    ASSERT_EQ_STR(tui_header_notice(&h), "new", "shown");
+    ASSERT_EQ_INT(tui_header_set_notice_role(&h, "w", TUI_ROLE_WARNING), -1, "another role refused");
+    ASSERT_EQ_INT(errno, EINVAL, "EINVAL for another role");
+    ASSERT_EQ_INT(tui_header_set_notice_role(NULL, "w", TUI_ROLE_ERROR), -1, "NULL bar");
+    ASSERT_EQ_INT(tui_header_set_notice_role(&h, "", TUI_ROLE_OK), 0, "clearing takes any role");
+    ASSERT_EQ_STR(tui_header_notice(&h), "", "cleared");
+    snprintf(path, sizeof path, "%s/tuikit/tuikit.conf", dir);
+    unlink(path);
+    snprintf(path, sizeof path, "%s/tuikit/schemes/green.scheme", dir);
+    unlink(path);
+    snprintf(path, sizeof path, "%s/tuikit/schemes", dir);
+    rmdir(path);
+    snprintf(path, sizeof path, "%s/tuikit", dir);
+    rmdir(path);
+    rmdir(dir);
+}
+
 static const TestCase tests[] = {
     TEST_CASE(test_left_and_name),
     TEST_CASE(test_notice_placement),
@@ -380,6 +433,7 @@ static const TestCase tests[] = {
     TEST_CASE(test_format_limits_and_null),
     TEST_CASE(test_only_error_role_is_shown),
     TEST_CASE(test_render_error_warning_info_none),
+    TEST_CASE(test_notice_role_survives_scheme_reload),
 };
 
 int main(int argc, char **argv) {

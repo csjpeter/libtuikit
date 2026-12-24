@@ -152,6 +152,7 @@ symbol tui_header_notice
 symbol tui_header_render
 symbol tui_header_set_left
 symbol tui_header_set_notice
+symbol tui_header_set_notice_role
 symbol tui_header_set_right
 symbol tui_header_set_warning
 symbol tui_header_warning_active

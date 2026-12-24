@@ -3,7 +3,7 @@
 .TH TUI_HEADER_INIT 3 2026-11-09 "libtuikit 0.8" "libtuikit Manual"
 .SH NAME
 tui_header_init, tui_header_set_left, tui_header_set_right,
-tui_header_set_notice, tui_header_set_warning, tui_header_clear_warning,
+tui_header_set_notice, tui_header_set_notice_role, tui_header_set_warning, tui_header_clear_warning,
 tui_header_notice, tui_header_warning_active, tui_header_handle,
 tui_header_render, tui_header_format \-
 the header bar: view, program name and a notice area
@@ -15,6 +15,7 @@ the header bar: view, program name and a notice area
 .BI "void tui_header_set_left(tui_header *" h ", const char *" text );
 .BI "void tui_header_set_right(tui_header *" h ", const char *" text );
 .BI "int  tui_header_set_notice(tui_header *" h ", const char *" text ", tui_style " style );
+.BI "int  tui_header_set_notice_role(tui_header *" h ", const char *" text ", tui_role " role );
 .BI "void tui_header_set_warning(tui_header *" h ", const char *" text );
 .BI "void tui_header_clear_warning(tui_header *" h );
 .BI "const char *tui_header_notice(const tui_header *" h );
@@ -72,6 +73,18 @@ A plain notice is cleared by the next key or paste that reaches
 .BR TUI_HEADER_CHANGED ;
 a resize and every other event are
 .BR TUI_HEADER_IGNORED ).
+.PP
+.BR tui_header_set_notice_role ()
+is the same call with the role in place of the style (since 0.3.7):
+.I role
+must be
+.B TUI_ROLE_ERROR
+for a text, otherwise \-1 with
+.BR EINVAL .
+It does not depend on the scheme at the call, so a scheme loaded again
+(\c
+.BR tui_scheme_load (3))
+cannot make it refuse the error role.
 .PP
 .BR tui_header_set_warning ()
 shows a standing severe error in the error role (the name is historical).

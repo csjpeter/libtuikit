@@ -4,7 +4,7 @@
 # The build, test, install and package definition of libtuikit.
 
 cmake_minimum_required(VERSION 3.20)
-project(libtuikit VERSION 0.3.6 LANGUAGES C)
+project(libtuikit VERSION 0.3.7 LANGUAGES C)
 
 # ---------------------------------------------------------------------------
 # Version
@@ -385,6 +385,7 @@ set(TUIKIT_MAN3_ALIASES
     tui_menu_format:tui_menu_init tui_menu_set_log_counts:tui_menu_init
     tui_header_set_left:tui_header_init tui_header_set_right:tui_header_init
     tui_header_set_notice:tui_header_init tui_header_set_warning:tui_header_init
+    tui_header_set_notice_role:tui_header_init
     tui_header_clear_warning:tui_header_init tui_header_notice:tui_header_init
     tui_header_warning_active:tui_header_init tui_header_handle:tui_header_init
     tui_header_render:tui_header_init tui_header_format:tui_header_init
@@ -544,6 +545,10 @@ function(tuikit_write_changelog _pkg)
 "${_pkg} (${TUIKIT_VERSION}) stable; urgency=medium
 
   * Build from git commit ${TUIKIT_GIT_COMMIT}.
+  * 0.3.7: tui_header_set_notice_role (TUI-183): the notice of the header
+    takes the role, not a style that must equal the error role of the
+    scheme as it is at the call; a scheme loaded again in between cannot
+    refuse it.  Added to the interface of 0.3.6, nothing removed.
   * 0.3.6: the Markdown box and tui_md_render take time about linear in the
     document (TUI-181): the scans for a closing mark, a closing bracket and
     a link in the rendering no longer start again for each opener.  No

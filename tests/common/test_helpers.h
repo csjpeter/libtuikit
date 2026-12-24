@@ -32,11 +32,16 @@
 #include "pty_assert.h"
 #include "wait.h"
 
+#include "faults.h"
+#include "tuikit/scheme.h"
+
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -189,6 +194,57 @@ static inline int test_name_listed(const char *list, const char *name) {
     return 0;
 }
 
+/* The environment every test starts in (policies/testing-model.md, "Isolate
+ * the environment"): the colour scheme and the user's files come from an
+ * empty directory under the build tree, not from the machine the test runs
+ * on.  The path of /etc/tuikit is closed by the open() wrapper of faults.c.
+ * The runner sets it before the first test and again after every test, so a
+ * test that changed it leaves nothing behind. */
+static inline void test_environment(void) {
+    static const char home[] = TUIKIT_TEST_TMPDIR "/home-empty";
+    if (mkdir(home, 0700) != 0 && errno != EEXIST) {
+        perror("test_environment: mkdir");
+        _exit(EXIT_FAILURE);
+    }
+    setenv("HOME", home, 1);
+    setenv("XDG_CONFIG_HOME", home, 1);
+    unsetenv("COLORTERM");
+    unsetenv("NO_COLOR");
+}
+
+/* What a test leaves to be undone (a closed session, a restored value) is
+ * registered here and runs, last in first out, after the test, passed or
+ * failed. */
+#define TEST_DEFER_MAX 64
+typedef void (*test_defer_fn)(void *);
+static struct { test_defer_fn fn; void *ctx; } g_test_defers[TEST_DEFER_MAX];
+static int g_test_defer_count;
+
+__attribute__((unused)) static void test_defer(test_defer_fn fn, void *ctx) {
+    if (g_test_defer_count >= TEST_DEFER_MAX) {
+        fprintf(stderr, "test_defer: the stack of %d is full\n", TEST_DEFER_MAX);
+        _exit(EXIT_FAILURE);
+    }
+    g_test_defers[g_test_defer_count].fn = fn;
+    g_test_defers[g_test_defer_count].ctx = ctx;
+    g_test_defer_count++;
+}
+
+/* The mock of the time check, in the suites that link it. */
+extern void tc_reset(void) __attribute__((weak));
+
+/* The one reset after every test. */
+static inline void test_reset(void) {
+    while (g_test_defer_count > 0) {
+        g_test_defer_count--;
+        g_test_defers[g_test_defer_count].fn(g_test_defers[g_test_defer_count].ctx);
+    }
+    fault_reset();
+    if (tc_reset) tc_reset();
+    test_environment();
+    tui_scheme_init();   /* the active scheme is the one of that environment */
+}
+
 static inline int test_run_suite(const char *suite, const TestCase *tests,
                                  size_t count, int min_assertions,
                                  int argc, char **argv) {
@@ -203,6 +259,7 @@ static inline int test_run_suite(const char *suite, const TestCase *tests,
     setvbuf(stdout, NULL, _IOLBF, 0);
 
     printf("--- %s ---\n", suite);
+    test_environment();
     /* The tests a named run of manage.sh chose (exact names, spaces). */
     const char *only = getenv("TUIKIT_TEST_ONLY");
     if (only && !*only) only = NULL;
@@ -217,6 +274,7 @@ static inline int test_run_suite(const char *suite, const TestCase *tests,
         alarm(TEST_HANG_S);
         tests[i].fn();
         alarm(0);
+        test_reset();
         printf("  %s %s\n", tests[i].name, g_tests_failed != failed_before ? "FAIL" : "PASS");
     }
 

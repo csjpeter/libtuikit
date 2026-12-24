@@ -31,7 +31,7 @@ find_library(TUIKIT_UTIL_LIB util)
 # counters before a signal ends a process.  Test binaries only.
 set(TUIKIT_WRAPPED malloc calloc realloc pipe fcntl tcgetattr tcsetattr
                    poll read __read_chk write raise socketpair pthread_create
-                   readdir readdir64)
+                   readdir readdir64 open open64 __open_2 __open64_2)
 set(TUIKIT_WRAP_FLAGS "")
 foreach(_fn IN LISTS TUIKIT_WRAPPED)
     list(APPEND TUIKIT_WRAP_FLAGS "LINKER:--wrap=${_fn}")

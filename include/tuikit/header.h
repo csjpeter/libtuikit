@@ -89,6 +89,15 @@ TUI_API void tui_header_set_right(tui_header *h, const char *text);
  */
 TUI_API int tui_header_set_notice(tui_header *h, const char *text, tui_style style);
 
+/**
+ * @brief The same as tui_header_set_notice(), the style given as its role: the
+ *        role does not change when the scheme is loaded again.  @p role must
+ *        be TUI_ROLE_ERROR for a text; NULL or "" clears a plain notice,
+ *        whatever @p role.  Since 0.3.7.
+ * @return 0, or -1 with errno EINVAL: a NULL bar, or a text in another role.
+ */
+TUI_API int tui_header_set_notice_role(tui_header *h, const char *text, tui_role role);
+
 /** @brief A standing severe error (error role; the name is historical):
  *         shown until tui_header_clear_warning() or another one.  NULL or
  *         "" clears it. */

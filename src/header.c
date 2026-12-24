@@ -105,14 +105,19 @@ static int is_error_role(tui_style st) {
     return st.fg == err.fg && st.bg == err.bg && st.attrs == err.attrs;
 }
 
-int tui_header_set_notice(tui_header *h, const char *text, tui_style style) {
+int tui_header_set_notice_role(tui_header *h, const char *text, tui_role role) {
     if (!h) { errno = EINVAL; return -1; }
     int empty = !text || !text[0];
-    if (!empty && !is_error_role(style)) { errno = EINVAL; return -1; }
+    if (!empty && role != TUI_ROLE_ERROR) { errno = EINVAL; return -1; }
     if (h->standing) return 0;
     clean(h->notice, sizeof(h->notice), text ? text : "");
     h->notice_style = on_bar(h, tui_scheme_style(TUI_ROLE_ERROR));
     return 0;
+}
+
+int tui_header_set_notice(tui_header *h, const char *text, tui_style style) {
+    int empty = !text || !text[0];
+    return tui_header_set_notice_role(h, text, empty || is_error_role(style) ? TUI_ROLE_ERROR : TUI_ROLE_COUNT);
 }
 
 void tui_header_set_warning(tui_header *h, const char *text) {

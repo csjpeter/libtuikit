@@ -404,6 +404,7 @@ name the ticket that closes the gap; there is none now.
 | `tui_header_render` | `tests/functional/cap_widgets.c` | `cap_header` |
 | `tui_header_set_left` | `tests/functional/cap_widgets.c` | `cap_header` |
 | `tui_header_set_notice` | `tests/functional/cap_widgets.c` | `cap_header` |
+| `tui_header_set_notice_role` | `tests/functional/cap_widgets.c` | `cap_header` |
 | `tui_header_set_right` | `tests/functional/cap_widgets.c` | `cap_header` |
 | `tui_header_set_warning` | `tests/functional/cap_widgets.c` | `cap_header` |
 | `tui_header_warning_active` | `tests/functional/cap_widgets.c` | `cap_header` |

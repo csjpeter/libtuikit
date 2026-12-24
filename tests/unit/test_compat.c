@@ -255,10 +255,14 @@ static void test_tty_wait(void) {
     sigemptyset(&sa.sa_mask);
     sigaction(SIGUSR1, &sa, &old);
     pid_t waiter = getpid();
+    int spy[2];
+    ASSERT_EQ_INT(pipe(spy), 0, "spy pipe");
+    fault_spy(F_POLL, p[0], 0, spy[1]);               /* the wait polls the descriptor */
     pid_t pid = fork();
     ASSERT(pid >= 0, "fork");
     if (pid == 0) {
-        if (test_wait_asleep(waiter) != 0) _exit(1);   /* blocked in the wait */
+        close(spy[1]);
+        if (fault_spy_wait(spy[0]) != 0) _exit(1);   /* about to block in the wait */
         kill(waiter, SIGUSR1);
         _exit(0);
     }
@@ -267,6 +271,8 @@ static void test_tty_wait(void) {
     int e = errno;
     sigaction(SIGUSR1, &old, NULL);
     waitpid(pid, NULL, 0);
+    close(spy[0]);
+    close(spy[1]);
     ASSERT_EQ_INT(r, -1, "interrupted wait");
     ASSERT_EQ_INT(e, EINTR, "errno EINTR");
     close(p[0]);

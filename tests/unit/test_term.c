@@ -31,6 +31,38 @@ int g_tests_failed = 0;
 #define ENTER_DEFAULT "\033[?1049h\033[?25l\033[?7l"
 #define LEAVE_DEFAULT "\033[0m\033[?7h\033[?25h\033[?1049l"
 
+/* Every session a test opens is closed after it, also when an assertion
+ * returned early: a session left open makes every later open EBUSY.  A
+ * test that closes its session itself takes it off the list. */
+#define OPEN_MAX_ 8
+static tui_term *g_open[OPEN_MAX_];
+
+static void close_left(void *unused) {
+    (void)unused;
+    for (int i = 0; i < OPEN_MAX_; i++) {
+        if (g_open[i]) (tui_term_close)(g_open[i]);
+        g_open[i] = NULL;
+    }
+}
+
+static tui_term *open_tracked(const tui_term_opts *o) {
+    tui_term *t = tui_term_open(o);
+    for (int i = 0; t && i < OPEN_MAX_; i++) {
+        if (g_open[i]) continue;
+        g_open[i] = t;
+        test_defer(close_left, NULL);
+        break;
+    }
+    return t;
+}
+
+static int close_tracked(tui_term *t) {
+    for (int i = 0; t && i < OPEN_MAX_; i++)
+        if (g_open[i] == t) g_open[i] = NULL;
+    return (tui_term_close)(t);
+}
+#define tui_term_close(t) close_tracked(t)
+
 static tui_term *open_on(TPair *p, unsigned extra_flags, int esc_delay) {
     tui_term_opts o;
     tui_term_opts_init(&o);
@@ -38,7 +70,7 @@ static tui_term *open_on(TPair *p, unsigned extra_flags, int esc_delay) {
     o.out_fd = p->slave;
     o.flags |= extra_flags;
     o.esc_delay_ms = esc_delay;
-    return tui_term_open(&o);
+    return open_tracked(&o);
 }
 
 static int same_mode(const struct termios *a, const struct termios *b) {
@@ -91,7 +123,7 @@ static void test_flags_select_sequences(void) {
     tui_term_opts_init(&o);
     o.in_fd = o.out_fd = p.slave;
     o.flags = TUI_TERM_PASTE;
-    tui_term *t = tui_term_open(&o);
+    tui_term *t = open_tracked(&o);
     ASSERT(t != NULL, "open");
     char out[256];
     ASSERT(tpair_drain(&p, out, sizeof(out)) >= 0, "terminal drained");
@@ -101,7 +133,7 @@ static void test_flags_select_sequences(void) {
     ASSERT_BYTES(out, strlen(out), "\033[0m\033[?2004l", "only its inverse");
 
     o.flags = TUI_TERM_KEEP_ISIG | TUI_TERM_KEEP_IXON;
-    t = tui_term_open(&o);
+    t = open_tracked(&o);
     ASSERT(t != NULL, "open keeping ISIG and IXON");
     struct termios m;
     tcgetattr(p.slave, &m);
@@ -296,11 +328,14 @@ static void test_resize_events(void) {
     ASSERT_EQ_INT(ev.rows, 40, "rows");
 
     /* Resize while blocked in the wait. */
-    pid_t waiter = getpid();
+    int spy[2];
+    ASSERT_EQ_INT(pipe(spy), 0, "spy pipe");
+    fault_spy(F_POLL, p.slave, 0, spy[1]);            /* the wait polls the input */
     pid_t pid = fork();
     ASSERT(pid >= 0, "fork");
     if (pid == 0) {
-        if (test_wait_asleep(waiter) != 0) _exit(1);   /* blocked in the wait */
+        close(spy[1]);
+        if (fault_spy_wait(spy[0]) != 0) _exit(1);   /* about to block in the wait */
         tpair_resize(&p, 20, 60);
         kill(getppid(), SIGWINCH);
         _exit(0);
@@ -309,6 +344,8 @@ static void test_resize_events(void) {
     ASSERT_EQ_INT(ev.type, TUI_EV_RESIZE, "type");
     ASSERT_EQ_INT(ev.cols, 60, "cols");
     waitpid(pid, NULL, 0);
+    close(spy[0]);
+    close(spy[1]);
 
     /* A size that cannot be read is reported as an error, not as 0x0. */
     tpair_resize(&p, 0, 0);
@@ -621,12 +658,16 @@ static void test_sigstop_then_cont(void) {
     ASSERT(tpair_open(&p, 24, 80) == 0, "openpty");
     struct termios before;
     tcgetattr(p.slave, &before);
+    int spy[2];
+    ASSERT_EQ_INT(pipe(spy), 0, "spy pipe");
     pid_t pid = fork();
     ASSERT(pid >= 0, "fork");
     if (pid == 0) {
+        close(spy[0]);
         tui_term *t = open_on(&p, 0, 0);
         if (!t) _exit(90);
         tui_event ev;
+        fault_spy(F_POLL, p.slave, 0, spy[1]);       /* about to block in the wait */
         int rc = tui_term_wait(t, -1, NULL, 0, &ev);
         struct termios r;
         tcgetattr(p.slave, &r);
@@ -636,7 +677,8 @@ static void test_sigstop_then_cont(void) {
     }
     char out[256];
     ASSERT(tpair_read_until(&p, ENTER_DEFAULT, out, sizeof(out)) == 0, "child entered");
-    ASSERT(test_wait_asleep(pid) == 0, "child blocked in its wait");
+    close(spy[1]);
+    ASSERT(fault_spy_wait(spy[0]) == 0, "child about to block in its wait");
     kill(pid, SIGSTOP);
     int st = 0;
     waitpid(pid, &st, WUNTRACED);

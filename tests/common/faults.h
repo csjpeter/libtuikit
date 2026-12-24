@@ -40,6 +40,20 @@ void fault_poll_no_wait(int on);
  * (a detached reader still running after its owner was freed). */
 int fault_threads_running(void);
 
+/* The spy: the way a peer learns that this process is about to block in a
+ * call, instead of reading /proc for a sleeping state (any blocked call
+ * looks the same there).  The @p skip calls of @p fn on @p fd are let
+ * through, then the next one writes one byte to @p notify_fd as the process
+ * enters it, and the spy is spent.  @p fn is F_POLL (the first descriptor
+ * polled; only a poll that may block counts), F_READ or F_WRITE.  Armed in
+ * the process that blocks; the peer calls fault_spy_wait() on the read end
+ * of the same pipe.  fault_reset() disarms it. */
+void fault_spy(fault_fn fn, int fd, int skip, int notify_fd);
+
+/* Blocks until the spy's byte has come on @p fd.  0, or -1 when every
+ * writer is gone without it (the process ended before it blocked). */
+int fault_spy_wait(int fd);
+
 /* Disarms everything. */
 void fault_reset(void);
 
