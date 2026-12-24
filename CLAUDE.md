@@ -91,7 +91,7 @@ environment is read through `tui__getenv()` alone.
   `Created:` date, one purpose line. `check-headers` fails without it; the
   licence declarations (`GPL-3.0-only` everywhere, package
   fields included) are held together by `check-license`.
-- Version 0.3.x.N (0.3.4 since TUI-168), experimental numbering (TUI-159): while the major is 0 the
+- Version 0.3.x.N (0.3.7 since TUI-183), experimental numbering (TUI-159): while the major is 0 the
   series `0.MINOR` is the SONAME (`libtuikit.so.0.3`), the package names
   (`libtuikit0.3`, `libtuikit0.3-dev`) and every path of the `-dev` package;
   a break takes the second number.

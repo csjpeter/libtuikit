@@ -203,15 +203,13 @@ static void cap_scheme(void) {
           "parsed style");
 
     /* a user scheme, selected by tuikit.conf, through the environment */
-    const char *tmp = getenv("TMPDIR");
     char dir[256], path[300];
-    snprintf(dir, sizeof dir, "%s/cap-scheme-%d", tmp ? tmp : "/tmp", (int)getpid());
-    snprintf(path, sizeof path, "%s", dir);
-    (void)mkdir(path, 0700);
+    snprintf(dir, sizeof dir, "%s/cap-scheme-%d", TUIKIT_TEST_TMPDIR, (int)getpid());
+    CHECK(mkdir(dir, 0700) == 0 || errno == EEXIST, "fixture dir");
     snprintf(path, sizeof path, "%s/tuikit", dir);
-    (void)mkdir(path, 0700);
+    CHECK(mkdir(path, 0700) == 0 || errno == EEXIST, "fixture tuikit dir");
     snprintf(path, sizeof path, "%s/tuikit/schemes", dir);
-    (void)mkdir(path, 0700);
+    CHECK(mkdir(path, 0700) == 0 || errno == EEXIST, "fixture schemes dir");
     snprintf(path, sizeof path, "%s/tuikit/schemes/cap.scheme", dir);
     FILE *f = fopen(path, "w");
     CHECK(f != NULL, "scheme file written");

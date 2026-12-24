@@ -5,6 +5,9 @@
 
 /* The wrappers of faults.h.  See there. */
 
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE   /* O_TMPFILE, for the open() wrapper */
+#endif
 #ifndef _DEFAULT_SOURCE
 #define _DEFAULT_SOURCE
 #endif
@@ -54,6 +57,13 @@ typedef struct {
     int skip, times, err, calls;
 } fault;
 
+typedef struct {
+    int fd, skip, notify;      /* notify < 0: not armed */
+} spy;
+
+static spy   g_spy[F_COUNT] = {
+    [0 ... F_COUNT - 1] = { -1, 0, -1 }
+};
 static fault g_f[F_COUNT];
 static int   g_poll_no_wait;
 static int   g_lie_skip = -1, g_lie_times;
@@ -69,7 +79,37 @@ void fault_tcgetattr_lies(int skip, int times) {
     g_lie_times = times;
 }
 
+void fault_spy(fault_fn fn, int fd, int skip, int notify_fd) {
+    g_spy[fn].fd = fd;
+    g_spy[fn].skip = skip;
+    g_spy[fn].notify = notify_fd;
+}
+
+int fault_spy_wait(int fd) {
+    char c;
+    ssize_t n;
+    do n = __real_read(fd, &c, 1); while (n < 0 && errno == EINTR);
+    return n == 1 ? 0 : -1;
+}
+
+/* The call of @p fn on @p fd is about to be made: tells the peer when it
+ * is the one the spy waits for. */
+static void spy_enter(fault_fn fn, int fd) {
+    spy *s = &g_spy[fn];
+    if (s->notify < 0 || s->fd != fd) return;
+    if (s->skip > 0) {
+        s->skip--;
+        return;
+    }
+    int e = errno;
+    ssize_t w;
+    do w = __real_write(s->notify, "s", 1); while (w < 0 && errno == EINTR);
+    s->notify = -1;
+    errno = e;
+}
+
 void fault_reset(void) {
+    for (int i = 0; i < F_COUNT; i++) g_spy[i] = (spy){ -1, 0, -1 };
     memset(g_f, 0, sizeof(g_f));
     g_lie_skip = -1;
     g_lie_times = 0;
@@ -135,18 +175,24 @@ int __wrap_tcsetattr(int fd, int act, const struct termios *t) {
  * call returns what a zero timeout gives, so a delay ends without a clock. */
 int __wrap_poll(struct pollfd *fds, nfds_t n, int timeout) {
     if (hit(F_POLL)) return -1;
-    return __real_poll(fds, n, g_poll_no_wait && timeout > 0 ? 0 : timeout);
+    int effective = g_poll_no_wait && timeout > 0 ? 0 : timeout;
+    if (n > 0 && effective != 0) spy_enter(F_POLL, fds[0].fd);
+    return __real_poll(fds, n, effective);
 }
 
 ssize_t __wrap_read(int fd, void *buf, size_t n) {
-    return hit(F_READ) ? -1 : __real_read(fd, buf, n);
+    if (hit(F_READ)) return -1;
+    spy_enter(F_READ, fd);
+    return __real_read(fd, buf, n);
 }
 
 /* With _FORTIFY_SOURCE (the Release build) a read into a buffer of known
  * size becomes __read_chk: the same fault applies to it. */
 ssize_t __real___read_chk(int fd, void *buf, size_t n, size_t buflen);
 ssize_t __wrap___read_chk(int fd, void *buf, size_t n, size_t buflen) {
-    return hit(F_READ) ? -1 : __real___read_chk(fd, buf, n, buflen);
+    if (hit(F_READ)) return -1;
+    spy_enter(F_READ, fd);
+    return __real___read_chk(fd, buf, n, buflen);
 }
 
 int __wrap_socketpair(int d, int t, int p, int sv[2]) {
@@ -199,8 +245,49 @@ int __wrap_pthread_create(pthread_t *th, const pthread_attr_t *a, void *(*fn)(vo
     return rc;
 }
 
+/* The machine's own scheme directory is not an input of a test: a path
+ * under /etc/tuikit is a file that does not exist, whatever the machine
+ * holds there (the user's directory is the test environment's HOME).
+ * open() takes a mode only with O_CREAT or O_TMPFILE. */
+int __real_open(const char *path, int flags, ...);
+int __real_open64(const char *path, int flags, ...);
+int __real___open_2(const char *path, int flags);
+int __real___open64_2(const char *path, int flags);
+
+static int machine_path(const char *path) {
+    static const char dir[] = "/etc/tuikit";
+    if (strncmp(path, dir, sizeof dir - 1) != 0) return 0;
+    return path[sizeof dir - 1] == '/' || path[sizeof dir - 1] == '\0';
+}
+
+#define WRAP_OPEN(wrapped, real) \
+    int wrapped(const char *path, int flags, ...) { \
+        if (machine_path(path)) { errno = ENOENT; return -1; } \
+        mode_t mode = 0; \
+        if (flags & (O_CREAT | O_TMPFILE)) { \
+            va_list ap; \
+            va_start(ap, flags); \
+            mode = va_arg(ap, mode_t); \
+            va_end(ap); \
+        } \
+        return real(path, flags, mode); \
+    }
+WRAP_OPEN(__wrap_open, __real_open)
+WRAP_OPEN(__wrap_open64, __real_open64)
+
+int __wrap___open_2(const char *path, int flags) {
+    if (machine_path(path)) { errno = ENOENT; return -1; }
+    return __real___open_2(path, flags);
+}
+int __wrap___open64_2(const char *path, int flags) {
+    if (machine_path(path)) { errno = ENOENT; return -1; }
+    return __real___open64_2(path, flags);
+}
+
 ssize_t __wrap_write(int fd, const void *buf, size_t n) {
-    return hit(F_WRITE) ? -1 : __real_write(fd, buf, n);
+    if (hit(F_WRITE)) return -1;
+    spy_enter(F_WRITE, fd);
+    return __real_write(fd, buf, n);
 }
 
 /* gcov writes its counters once per process.  Write them when a raise will

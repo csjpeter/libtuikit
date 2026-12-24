@@ -166,11 +166,15 @@ static void test_read_key(void) {
     ASSERT(test_wait_input(p.slave, 4) == 0, "the sequence has arrived");
     tc_esc(TC_BEFORE);      /* the delay passes in poll() alone */
     fault_poll_no_wait(1);
-    pid_t reader = getpid();
+    int spy[2];
+    ASSERT_EQ_INT(pipe(spy), 0, "spy pipe");
+    /* the four bytes are read one by one; the fifth read is the one that blocks */
+    fault_spy(F_READ, p.slave, 4, spy[1]);
     pid_t pid = fork();
     ASSERT(pid >= 0, "fork");
     if (pid == 0) {
-        if (test_wait_asleep(reader) != 0) _exit(1);
+        close(spy[1]);
+        if (fault_spy_wait(spy[0]) != 0) _exit(1);
         tpair_type(&p, "k");
         _exit(0);
     }
@@ -181,6 +185,8 @@ static void test_read_key(void) {
     int typed = -1;
     waitpid(pid, &typed, 0);
     ASSERT(WIFEXITED(typed) && WEXITSTATUS(typed) == 0, "typed when the reader blocked");
+    close(spy[0]);
+    close(spy[1]);
 
     tui_tty_raw_exit(&st);
     tpair_close_master(&p);

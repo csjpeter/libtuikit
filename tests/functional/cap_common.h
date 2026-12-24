@@ -24,6 +24,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -149,8 +150,26 @@ static inline void cap_hang(int sig) {
     _exit(EXIT_FAILURE);
 }
 
+/* The environment a capability test starts in: the colour scheme and the
+ * user's files come from an empty directory under the build tree, not from
+ * the machine (its own copy: the capability tests share no code with the
+ * unit tests).  /etc/tuikit is closed by the open() wrapper of faults.c. */
+static inline void cap_environment(void) {
+    static const char home[] = TUIKIT_TEST_TMPDIR "/home-empty";
+    if (mkdir(home, 0700) != 0 && errno != EEXIST) {
+        perror("cap_environment: mkdir");
+        _exit(EXIT_FAILURE);
+    }
+    setenv("HOME", home, 1);
+    setenv("XDG_CONFIG_HOME", home, 1);
+    unsetenv("COLORTERM");
+    unsetenv("NO_COLOR");
+}
+
 /* Runs one capability test under the hang limit. */
 #define CAP_RUN(fn) do { \
+    cap_environment(); \
+    tui_scheme_init(); \
     signal(SIGALRM, cap_hang); \
     cap_test_name = #fn; \
     alarm(CAP_HANG_S); \
@@ -172,20 +191,5 @@ static inline int cap_wait_for(int (*cond)(void *), void *arg) {
 }
 #define cap_wait_for(cond, arg) \
     (cap_wait_what = #cond, (cap_wait_for)(cond, arg))
-
-/* 1 when process *@p pid is asleep (state S: blocked in poll() or read()),
- * -1 when it has ended. */
-static inline int cap_asleep(void *pid) {
-    char path[64], buf[512];
-    snprintf(path, sizeof path, "/proc/%d/stat", (int)*(pid_t *)pid);
-    FILE *f = fopen(path, "r");
-    if (!f) return -1;
-    size_t n = fread(buf, 1, sizeof buf - 1, f);
-    fclose(f);
-    buf[n] = '\0';
-    const char *end = strrchr(buf, ')');
-    if (!end || end[1] != ' ' || end[2] == 'Z' || end[2] == 'X') return -1;
-    return end[2] == 'S';
-}
 
 #endif /* TUIKIT_CAP_COMMON_H */

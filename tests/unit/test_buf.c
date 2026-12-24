@@ -136,13 +136,17 @@ static void test_write_fd_nonblocking_full_pipe(void) {
     int p[2];
     ASSERT_EQ_INT(pipe(p), 0, "pipe");
     fcntl(p[1], F_SETFL, O_NONBLOCK);
-    pid_t writer = getpid();
+    int spy[2];
+    ASSERT_EQ_INT(pipe(spy), 0, "spy pipe");
+    /* the writer waits in poll() on the full pipe: the spy tells the reader */
+    fault_spy(F_POLL, p[1], 0, spy[1]);
     pid_t pid = fork();
     ASSERT(pid >= 0, "fork");
     if (pid == 0) {
         close(p[1]);
+        close(spy[1]);
         /* Read only once the writer has met a full pipe and waits on it. */
-        if (test_wait_asleep(writer) != 0) _exit(2);
+        if (fault_spy_wait(spy[0]) != 0) _exit(2);
         size_t total = 0;
         char buf[4096];
         ssize_t n;
@@ -161,6 +165,8 @@ static void test_write_fd_nonblocking_full_pipe(void) {
     int st = 0;
     waitpid(pid, &st, 0);
     ASSERT(WIFEXITED(st) && WEXITSTATUS(st) == 0, "reader got every byte");
+    close(spy[0]);
+    close(spy[1]);
     tui_buf_free(&b);
 }
 

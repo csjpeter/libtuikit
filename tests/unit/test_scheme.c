@@ -9,6 +9,7 @@
 #include "tuikit/scheme.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -514,7 +515,24 @@ static void test_warning_role(void) {
     ASSERT_EQ_INT(tui_color_reduce(w.fg, 16), TUI_BRIGHT_YELLOW, "bright yellow at 16");
 }
 
+/* A test starts in the environment of the test kit, whatever the machine
+ * holds: the user's files are an empty directory of the build, the active
+ * scheme the built-in one, /etc/tuikit a file that does not exist (TUI-183). */
+static void test_environment_is_isolated(void) {
+    const char *home = getenv("HOME");
+    ASSERT(home != NULL, "HOME is set");
+    ASSERT(strncmp(home, TUIKIT_TEST_TMPDIR, strlen(TUIKIT_TEST_TMPDIR)) == 0, "HOME is under the build tree");
+    ASSERT_EQ_STR(getenv("XDG_CONFIG_HOME"), home, "XDG_CONFIG_HOME is the same empty directory");
+    ASSERT(getenv("NO_COLOR") == NULL && getenv("COLORTERM") == NULL, "no colour variable");
+    ASSERT_EQ_INT(tui_scheme_init(), 0, "the scheme loads without a problem");
+    ASSERT(tui_style_eq(tui_scheme_style(TUI_ROLE_ERROR), tui_scheme_builtin(TUI_ROLE_ERROR)),
+           "the error role is the built-in one");
+    ASSERT_EQ_INT(open("/etc/tuikit/tuikit.conf", O_RDONLY), -1, "/etc/tuikit is closed to the tests");
+    ASSERT_EQ_INT(errno, ENOENT, "ENOENT");
+}
+
 static const TestCase tests[] = {
+    TEST_CASE(test_environment_is_isolated),
     TEST_CASE(test_roles),
     TEST_CASE(test_builtin_matches_palette),
     TEST_CASE(test_default_scheme_file_equals_builtin),

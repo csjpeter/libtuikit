@@ -67,39 +67,6 @@ static inline int test_wait_for(int (*cond)(void *), void *arg) {
 #define test_wait_for(cond, arg) \
     TEST_WAIT_("the condition " #cond, (test_wait_for)(cond, arg))
 
-/* The state letter of process @p pid in /proc (S: asleep), 0 when it is gone. */
-static inline char test_proc_state(pid_t pid) {
-    char path[64], buf[512];
-    snprintf(path, sizeof path, "/proc/%d/stat", (int)pid);
-    FILE *f = fopen(path, "r");
-    if (!f) return 0;
-    size_t n = fread(buf, 1, sizeof buf - 1, f);
-    fclose(f);
-    buf[n] = '\0';
-    const char *end = strrchr(buf, ')');      /* the name may hold spaces */
-    if (!end || end[1] != ' ') return 0;
-    return end[2];
-}
-
-/* 1 when process @p pid is asleep: blocked in a call such as poll() or
- * read(), the point a peer waits for before it types or signals. */
-static inline int test_proc_asleep(pid_t pid) {
-    return test_proc_state(pid) == 'S';
-}
-
-static inline int test_asleep_cond(void *pid) {
-    char state = test_proc_state(*(pid_t *)pid);
-    if (!state || state == 'Z' || state == 'X') return -1;
-    return state == 'S';
-}
-
-/* Waits until @p pid is blocked in a call; -1 when it has ended. */
-static inline int test_wait_asleep(pid_t pid) {
-    return (test_wait_for)(test_asleep_cond, &pid);
-}
-#define test_wait_asleep(pid) \
-    TEST_WAIT_("process " #pid " asleep", (test_wait_asleep)(pid))
-
 typedef struct {
     int fd;
     int bytes;

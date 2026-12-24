@@ -513,10 +513,14 @@ static void test_readline_sigint(void) {
     sigaction(SIGINT, &sa, &old);
     g_int = 0;
     pid_t reader = getpid();
+    int spy[2];
+    ASSERT_EQ_INT(pipe(spy), 0, "spy pipe");
+    fault_spy(F_POLL, p.slave, 0, spy[1]);           /* the read waits in poll() */
     pid_t pid = fork();
     ASSERT(pid >= 0, "fork");
     if (pid == 0) {
-        if (test_wait_asleep(reader) != 0) _exit(1);  /* blocked in the read */
+        close(spy[1]);
+        if (fault_spy_wait(spy[0]) != 0) _exit(1);  /* about to block in the read */
         kill(reader, SIGINT);
         _exit(0);
     }
@@ -529,6 +533,8 @@ static void test_readline_sigint(void) {
     /* No idle timeout: only the interrupt can end the read. */
     ASSERT_EQ_INT(tui_readline("> ", buf, sizeof(buf), &o), TUI_READLINE_INTERRUPT, "interrupted");
     waitpid(pid, NULL, 0);
+    close(spy[0]);
+    close(spy[1]);
     sigaction(SIGINT, &old, NULL);
     tpair_close(&p);
 }
