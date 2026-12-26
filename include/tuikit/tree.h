@@ -17,9 +17,12 @@
  * a row are the marker: "+ " closed with children, "- " open, two blanks a
  * leaf.  Right and 'l' open the row (on an open row: move to its first
  * child); Left and 'h' close it (on a closed row or a leaf: move to the
- * parent); Enter is the widget's only on a row flagged TUI_TREE_ENTER_TOGGLES.  'j', 'k' and the paging keys move over
+ * parent); Enter is not the widget's.  'j', 'k' and the paging keys move over
  * the visible rows only.  Open all and close all are calls the program puts
  * into its '-' menu.  See tui_tree_init(3).
+ *
+ * Since 0.3.8: tui_tree_text() puts the indent (two cells a level) before the
+ * marker; Enter is the widget's on a row flagged TUI_TREE_ENTER_TOGGLES.
  */
 
 #include "tuikit/api.h"
@@ -146,8 +149,10 @@ TUI_API const char *tui_tree_marker(const tui_tree *t, int row);
 /**
  * @brief Applies a key: Right and 'l' open, Left and 'h' close (or move, see
  *        above), Up, Down, PgUp, PgDn, Home, End and their letters move.
- * @return 1 when the key was one of these (Enter on a flagged branch
- *         too), 0 for any other event.
+ * @return 1 when the key was one of these, 0 for any other event (Enter
+ *         included).
+ *         Since 0.3.8: Enter on a row flagged TUI_TREE_ENTER_TOGGLES
+ *         toggles it and returns 1.
  */
 TUI_API int tui_tree_handle(tui_tree *t, const tui_event *ev);
 
@@ -161,9 +166,11 @@ typedef int (*tui_tree_draw_fn)(void *ctx, tui_canvas label, int row, int select
                                 tui_style base);
 
 /**
- * @brief Draws the visible rows into @p c: two cells of indent per level, the marker,
- *        then the label, a branch in tui_tree_row_style().  Rows below the
+ * @brief Draws the visible rows into @p c: the marker at the first two cells,
+ *        then two cells of indent per level, then the label.  Rows below the
  *        last are cleared with @p blank, the selected row with @p selected.
+ *        Since 0.3.8 the indent comes before the marker and a branch is
+ *        drawn in tui_tree_row_style().
  */
 TUI_API void tui_tree_render(tui_tree *t, tui_canvas c, tui_style blank, tui_style selected,
                              tui_tree_draw_fn draw, void *ctx);
