@@ -17,7 +17,7 @@
  * a row are the marker: "+ " closed with children, "- " open, two blanks a
  * leaf.  Right and 'l' open the row (on an open row: move to its first
  * child); Left and 'h' close it (on a closed row or a leaf: move to the
- * parent); Enter is not the widget's.  'j', 'k' and the paging keys move over
+ * parent); Enter is the widget's only on a row flagged TUI_TREE_ENTER_TOGGLES.  'j', 'k' and the paging keys move over
  * the visible rows only.  Open all and close all are calls the program puts
  * into its '-' menu.  See tui_tree_init(3).
  */
@@ -113,14 +113,41 @@ TUI_API int tui_tree_show_matches(tui_tree *t, const unsigned char *match);
 /** @brief 1: a closed row with children shows " (N)" after its label. */
 TUI_API void tui_tree_show_counts(tui_tree *t, int on);
 
+/** @brief Row flags for tui_tree_set_flags(). */
+enum {
+    TUI_TREE_BRANCH        = 1, /**< a branch though it has no children now (a host with no services) */
+    TUI_TREE_ENTER_TOGGLES = 2  /**< the row has no view of its own: Enter opens or closes it */
+};
+
+/**
+ * @brief Sets the flags of row @p row.  They are cleared by tui_tree_set_rows(),
+ *        so set them after each load.  0, or -1 with errno EINVAL.
+ */
+TUI_API int tui_tree_set_flags(tui_tree *t, int row, int flags);
+
+/**
+ * @brief The first cell text of row @p row: two blanks per level, the marker,
+ *        then @p label.  Writes at most @p n bytes with a NUL (none when n is 0)
+ *        and returns the full length, as snprintf() does; -1 with errno EINVAL
+ *        for no such row.
+ */
+TUI_API int tui_tree_text(const tui_tree *t, int row, const char *label, char *out, size_t n);
+
+/**
+ * @brief The style of row @p row over @p base: a branch (children, or
+ *        TUI_TREE_BRANCH) in bold with the accent colour, a leaf as @p base.
+ *        The background of @p base (the selection's) is kept.
+ */
+TUI_API tui_style tui_tree_row_style(const tui_tree *t, int row, tui_style base);
+
 /** @brief The two-cell marker of row @p row: "+ ", "- " or "  ". */
 TUI_API const char *tui_tree_marker(const tui_tree *t, int row);
 
 /**
  * @brief Applies a key: Right and 'l' open, Left and 'h' close (or move, see
  *        above), Up, Down, PgUp, PgDn, Home, End and their letters move.
- * @return 1 when the key was one of these, 0 for any other event (Enter
- *         included).
+ * @return 1 when the key was one of these (Enter on a flagged branch
+ *         too), 0 for any other event.
  */
 TUI_API int tui_tree_handle(tui_tree *t, const tui_event *ev);
 
@@ -134,8 +161,8 @@ typedef int (*tui_tree_draw_fn)(void *ctx, tui_canvas label, int row, int select
                                 tui_style base);
 
 /**
- * @brief Draws the visible rows into @p c: the marker at the first two cells,
- *        then two cells of indent per level, then the label.  Rows below the
+ * @brief Draws the visible rows into @p c: two cells of indent per level, the marker,
+ *        then the label, a branch in tui_tree_row_style().  Rows below the
  *        last are cleared with @p blank, the selected row with @p selected.
  */
 TUI_API void tui_tree_render(tui_tree *t, tui_canvas c, tui_style blank, tui_style selected,

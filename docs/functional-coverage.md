@@ -309,8 +309,11 @@ name the ticket that closes the gap; there is none now.
 | `tui_tree_row_at` | `tests/functional/cap_edit.c` | `cap_tree` |
 | `tui_tree_select_row` | `tests/functional/cap_edit.c` | `cap_tree` |
 | `tui_tree_selected_row` | `tests/functional/cap_edit.c` | `cap_tree` |
+| `tui_tree_set_flags` | `tests/functional/cap_edit.c` | `cap_tree` |
 | `tui_tree_set_open` | `tests/functional/cap_edit.c` | `cap_tree` |
+| `tui_tree_text` | `tests/functional/cap_edit.c` | `cap_tree` |
 | `tui_tree_set_rows` | `tests/functional/cap_edit.c` | `cap_tree` |
+| `tui_tree_row_style` | `tests/functional/cap_edit.c` | `cap_tree` |
 | `tui_tree_show_counts` | `tests/functional/cap_edit.c` | `cap_tree` |
 | `tui_tree_show_matches` | `tests/functional/cap_edit.c` | `cap_tree` |
 

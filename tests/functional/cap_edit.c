@@ -208,6 +208,12 @@ static void cap_tree(void) {
     CHECK_INT(tui_tree_row_at(&t, 1), 1, "the child shows");
     ev = cap_ev("\r");
     CHECK_INT(tui_tree_handle(&t, &ev), 0, "Enter is not used");
+    CHECK_INT(tui_tree_set_flags(&t, 1, TUI_TREE_ENTER_TOGGLES), 0, "set_flags");
+    char cell[32];
+    CHECK_INT(tui_tree_text(&t, 1, "mid", cell, sizeof cell), 7, "text length");
+    CHECK_STR(cell, "  + mid", "text: depth, marker, label");
+    CHECK_INT(tui_tree_row_style(&t, 1, TUI_STYLE_DEFAULT).attrs, TUI_ATTR_BOLD, "a branch is bold");
+    CHECK_INT(tui_tree_row_style(&t, 3, TUI_STYLE_DEFAULT).attrs, 0, "a leaf is plain");
     CHECK_INT(tui_tree_set_open(&t, 1, 1), 0, "set_open");
     CHECK_INT(tui_tree_open_all(&t), 0, "open_all");
     CHECK_INT(t.list.count, 5, "everything shows");

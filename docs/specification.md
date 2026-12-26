@@ -734,11 +734,15 @@ widget the program routes events to first.
   "Trees", over `tui_listview`. The program gives rows in pre-order
   (`id`, `depth`, `children`); the widget keeps the open branches by id
   (a packed string set), shows the visible rows through the list view and
-  draws the two-cell marker (`+ `, `- `, two blanks) at the first two cells,
-  then two cells of indent per level, then the program's label, then
+  draws two cells of indent per level, then the two-cell marker (`+ `, `- `,
+  two blanks), then the program's label (TUI-184; a branch, a row with
+  children or flagged `TUI_TREE_BRANCH`, in bold accent over the row's
+  background via `tui_tree_row_style`; `tui_tree_text` gives the first cell
+  text for a table; `tui_tree_set_flags` with `TUI_TREE_ENTER_TOGGLES` makes
+  Enter open or close a branch that has no view of its own), then
   optionally ` (N)` on a closed row. Closed on opening. Keys: Right/`l`
   open (on an open row: first child), Left/`h` close (on a closed row or a
-  leaf: parent), `j`/`k` and paging over visible rows, Enter not handled.
+  leaf: parent), `j`/`k` and paging over visible rows, Enter only on a flagged branch.
   `tui_tree_set_rows` keeps open state and selection by identity;
   `tui_tree_show_matches(match)` opens the ancestors of the matches and
   `tui_tree_show_matches(NULL)` restores the earlier open set. Open all and

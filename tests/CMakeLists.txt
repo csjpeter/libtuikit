@@ -159,6 +159,7 @@ target_compile_definitions(test-scheme PRIVATE TUIKIT_SOURCE_DIR="${CMAKE_SOURCE
 project_test(unit test-table     SOURCES unit/test_table.c)
 project_test(unit test-table-scroll SOURCES unit/test_table_scroll.c)
 project_test(unit test-tree      SOURCES unit/test_tree.c)
+project_test(unit test-tree-look SOURCES unit/test_tree_look.c)
 project_test(unit test-histview   SOURCES unit/test_histview.c)
 project_test(unit test-statusline SOURCES unit/test_statusline.c)
 project_test(unit test-menu    SOURCES unit/test_menu.c)

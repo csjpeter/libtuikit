@@ -40,7 +40,9 @@ static const PtyStyleKey g_legend[] = {
     { '.', PTY_ATTR_NONE, PTY_FG_DEFAULT, PTY_BG_DEFAULT },
     { 'H', PTY_ATTR_BOLD, PTY_FG_WHITE, PTY_BG_BLUE },       /* the header bar */
     { 'O', PTY_ATTR_BOLD, PTY_FG_GREEN, PTY_BG_DEFAULT },    /* what was done */
-    { 'S', PTY_ATTR_BOLD | PTY_ATTR_REVERSE, 0, 0 },         /* the selected row, marker included */
+    { 'S', PTY_ATTR_BOLD | PTY_ATTR_REVERSE, 0, 0 },         /* the selected leaf, marker included */
+    { 'B', PTY_ATTR_BOLD, PTY_FG_CYAN, PTY_BG_DEFAULT },     /* a branch: bold, accent colour */
+    { 'T', PTY_ATTR_BOLD | PTY_ATTR_REVERSE, PTY_FG_CYAN, 0 }, /* the selected branch: accent over the bar */
     { 0, 0, 0, 0 } };
 
 #define SCREEN(s, ...) do { \
@@ -55,11 +57,12 @@ static void test_closed_on_opening(void) {
     PtySession *s = start();
     ASSERT(s != NULL, "start");
     SCREEN(s, " Tree", "done: nothing", "", "+ Alpha (2)", "+ Bravo (1)", "  Charlie");
-    const char *const sel[] = { "SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS", NULL };
+    const char *const sel[] = { "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT", NULL };
     ASSERT_REGION_STYLE(s, PTY_REGION(3, 0, 1, COLS), sel, g_legend);
+    const char *const branch[] = { "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", NULL };
     const char *const rest[] = { "........................................", NULL };
-    ASSERT_REGION_STYLE(s, PTY_REGION(4, 0, 1, COLS), rest, g_legend);
-    ASSERT_REGION_STYLE(s, PTY_REGION(5, 0, 1, COLS), rest, g_legend);
+    ASSERT_REGION_STYLE(s, PTY_REGION(4, 0, 1, COLS), branch, g_legend); /* Bravo */
+    ASSERT_REGION_STYLE(s, PTY_REGION(5, 0, 1, COLS), rest, g_legend);   /* Charlie, a leaf */
     const char *const head[] = { "HHHHH", NULL }, *const done[] = { "OOOOOOOOOOOOO", NULL };
     ASSERT_REGION_STYLE(s, PTY_REGION(0, 0, 1, 5), head, g_legend);
     ASSERT_REGION_STYLE(s, PTY_REGION(1, 0, 1, 13), done, g_legend);
@@ -72,20 +75,20 @@ static void test_right_and_left(void) {
     ASSERT(s != NULL, "start");
     SCREEN(s, " Tree", "done: nothing", "", "+ Alpha (2)", "+ Bravo (1)", "  Charlie");
     pty_send_key(s, PTY_KEY_RIGHT);                                 /* open Alpha */
-    SCREEN(s, " Tree", "done: nothing", "", "- Alpha", "+   Alpha1 (1)", "    Alpha2",
+    SCREEN(s, " Tree", "done: nothing", "", "- Alpha", "  + Alpha1 (1)", "    Alpha2",
            "+ Bravo (1)", "  Charlie");
-    const char *const sel[] = { "SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS", NULL };
+    const char *const sel[] = { "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT", NULL };
     ASSERT_REGION_STYLE(s, PTY_REGION(3, 0, 1, COLS), sel, g_legend);
     pty_send_key(s, PTY_KEY_RIGHT);                                 /* open row: first child */
     pty_send_str(s, "l");                                           /* open Alpha1 */
-    SCREEN(s, " Tree", "done: nothing", "", "- Alpha", "-   Alpha1", "      Alpha1a",
+    SCREEN(s, " Tree", "done: nothing", "", "- Alpha", "  - Alpha1", "      Alpha1a",
            "    Alpha2", "+ Bravo (1)", "  Charlie");
     ASSERT_REGION_STYLE(s, PTY_REGION(4, 0, 1, COLS), sel, g_legend);
     pty_send_str(s, "l");                                           /* first child */
     pty_send_str(s, "l");                                           /* a leaf: nothing */
     pty_send_str(s, "h");                                           /* leaf: the parent */
     pty_send_str(s, "h");                                           /* open: closes */
-    SCREEN(s, " Tree", "done: nothing", "", "- Alpha", "+   Alpha1 (1)", "    Alpha2",
+    SCREEN(s, " Tree", "done: nothing", "", "- Alpha", "  + Alpha1 (1)", "    Alpha2",
            "+ Bravo (1)", "  Charlie");
     ASSERT_REGION_STYLE(s, PTY_REGION(4, 0, 1, COLS), sel, g_legend);
     pty_send_key(s, PTY_KEY_LEFT);                                  /* closed: the parent */
@@ -106,6 +109,8 @@ static void test_enter_and_movement(void) {
     pty_send_str(s, "jj");
     pty_send_key(s, PTY_KEY_ENTER);
     SCREEN(s, " Tree", "done: open Charlie", "", "+ Alpha (2)", "+ Bravo (1)", "  Charlie");
+    const char *const leaf[] = { "SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS", NULL };
+    ASSERT_REGION_STYLE(s, PTY_REGION(5, 0, 1, COLS), leaf, g_legend); /* the selected leaf */
     pty_send_str(s, "kl");                                          /* Bravo opens */
     SCREEN(s, " Tree", "done: open Charlie", "", "+ Alpha (2)", "- Bravo", "    Bravo1",
            "  Charlie");
@@ -123,9 +128,9 @@ static void test_reload_keeps_state(void) {
     SCREEN(s, " Tree", "done: nothing", "", "+ Alpha (2)", "+ Bravo (1)", "  Charlie");
     pty_send_str(s, "ljl");                                         /* Alpha open, Alpha1 open */
     pty_send_str(s, "r");
-    SCREEN(s, " Tree", "done: reloaded", "", "- Alpha", "-   Alpha1", "      Alpha1a",
+    SCREEN(s, " Tree", "done: reloaded", "", "- Alpha", "  - Alpha1", "      Alpha1a",
            "    Alpha2", "+ Bravo (1)", "  Charlie");
-    const char *const sel[] = { "SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS", NULL };
+    const char *const sel[] = { "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT", NULL };
     ASSERT_REGION_STYLE(s, PTY_REGION(4, 0, 1, COLS), sel, g_legend);
     pty_close(s);
 }
@@ -139,7 +144,7 @@ static void test_menu_open_all_close_all(void) {
     pty_send_str(s, "C");
     SCREEN(s, " Tree", "done: nothing", "", "+ Alpha (2)", "+ Bravo (1)", "  Charlie");
     pty_send_str(s, "-\r");
-    SCREEN(s, " Tree", "done: Open all", "", "- Alpha", "-   Alpha1", "      Alpha1a",
+    SCREEN(s, " Tree", "done: Open all", "", "- Alpha", "  - Alpha1", "      Alpha1a",
            "    Alpha2", "- Bravo", "    Bravo1", "  Charlie");
     pty_send_str(s, "G-j\r");
     SCREEN(s, " Tree", "done: Close all", "", "+ Alpha (2)", "+ Bravo (1)", "  Charlie");
