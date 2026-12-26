@@ -287,7 +287,8 @@ int tui_tree_text(const tui_tree *t, int row, const char *label, char *out, size
     }
     if (!label) label = "";
     size_t pad = 2 * (size_t)t->rows[row].depth;
-    size_t len = pad + 2 + strlen(label);
+    size_t len = pad + 2;
+    for (const char *l = label; *l; l++) len++;
     if (n) {
         size_t k = 0;
         for (; k < pad && k + 1 < n; k++) out[k] = ' ';
