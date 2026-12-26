@@ -301,7 +301,7 @@ static void test_render(void) {
     tui_screen_render(scr, &buf);
     pty_feed(s, buf.data, buf.len);
     char row[64];
-    static const char *const want[] = { "- A", "-   A1", "      A1a", "      A1b", "    A2", "+ B", "  C" };
+    static const char *const want[] = { "- A", "  - A1", "      A1a", "      A1b", "    A2", "+ B", "  C" };
     for (int r = 0; r < 7; r++)
         ASSERT_EQ_STR(pty_row_text(s, r, row, sizeof row), want[r], "row");
     tui_tree_show_counts(&t, 1);
@@ -310,7 +310,7 @@ static void test_render(void) {
     tui_tree_render(&t, tui_canvas_of(scr), TUI_STYLE_DEFAULT, TUI_STYLE_SELECTION, label, &t);
     tui_screen_render(scr, &buf);
     pty_feed(s, buf.data, buf.len);
-    ASSERT_EQ_STR(pty_row_text(s, 1, row, sizeof row), "+   A1 (2)", "count on a closed row");
+    ASSERT_EQ_STR(pty_row_text(s, 1, row, sizeof row), "  + A1 (2)", "count on a closed row");
     ASSERT_EQ_STR(pty_row_text(s, 3, row, sizeof row), "+ B (1)", "count on B");
     ASSERT_EQ_STR(pty_row_text(s, 0, row, sizeof row), "- A", "no count on an open row");
     /* No label callback, a negative width, and a canvas narrower than the indent. */

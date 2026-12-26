@@ -6,6 +6,7 @@ tui_tree_init, tui_tree_free, tui_tree_set_rows, tui_tree_row_at,
 tui_tree_selected_row, tui_tree_is_open, tui_tree_set_open,
 tui_tree_open_all, tui_tree_close_all, tui_tree_select_row,
 tui_tree_show_matches, tui_tree_show_counts, tui_tree_marker,
+tui_tree_set_flags, tui_tree_text, tui_tree_row_style,
 tui_tree_handle, tui_tree_render \- a list whose rows open and close
 .SH SYNOPSIS
 .nf
@@ -28,6 +29,9 @@ tui_tree_handle, tui_tree_render \- a list whose rows open and close
 .BI "int  tui_tree_show_matches(tui_tree *" t ", const unsigned char *" match );
 .BI "void tui_tree_show_counts(tui_tree *" t ", int " on );
 .BI "const char *tui_tree_marker(const tui_tree *" t ", int " row );
+.BI "int  tui_tree_set_flags(tui_tree *" t ", int " row ", int " flags );
+.BI "int  tui_tree_text(const tui_tree *" t ", int " row ", const char *" label ", char *" out ", size_t " n );
+.BI "tui_style tui_tree_row_style(const tui_tree *" t ", int " row ", tui_style " base );
 .BI "int  tui_tree_handle(tui_tree *" t ", const tui_event *" ev );
 .PP
 .BI "typedef int (*tui_tree_draw_fn)(void *" ctx ", tui_canvas " label ", int " row ,
@@ -95,15 +99,44 @@ close it (on a closed row or a leaf they move to its parent);
 Up, Down, PgUp, PgDn, Home, End, their letters
 .BR j ", " k ", " ctrl\-f ", " ctrl\-b ", " g ", " G
 move over the visible rows only.
-Enter is not the widget's (it stays "open the row" of the program), and
-returns 0.
+Enter is the widget's only on a row flagged
+.B TUI_TREE_ENTER_TOGGLES
+(see below): it opens or closes that branch and returns 1; on any other row it
+stays the program's and returns 0.
+.PP
+.BR tui_tree_set_flags ()
+sets the flags of one row (cleared by
+.BR tui_tree_set_rows (),
+so set them after each load; \-1 with EINVAL for no such row or an unknown bit):
+.B TUI_TREE_BRANCH
+makes a row without children a branch for its style (a host with no services);
+.B TUI_TREE_ENTER_TOGGLES
+marks a branch that has no view of its own.
+.PP
+.BR tui_tree_text ()
+writes the first cell text of a row, as
+.BR snprintf (3):
+two blanks per level, the two-cell marker, then
+.IR label ,
+and returns the full length.
+.BR tui_tree_row_style ()
+returns the style of a row over
+.IR base :
+a branch (children, or
+.BR TUI_TREE_BRANCH )
+bold in the accent colour, a leaf
+.I base
+itself; the background of
+.I base
+(the selection's) is kept.
 .PP
 .BR tui_tree_render ()
-draws the visible rows: the marker at the first two cells, two cells of indent
-per level, then the label, drawn by
+draws the visible rows: two cells of indent per level, then the marker, then the label, drawn by
 .I draw
 into a canvas already cleared with the row's style, which it returns as
-.IR base .
+.IR base ,
+in the style of
+.BR tui_tree_row_style ().
 The row's style is
 .I selected
 on the selected row, else

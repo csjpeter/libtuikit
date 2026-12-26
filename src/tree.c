@@ -89,6 +89,8 @@ void tui_tree_free(tui_tree *t) {
     tui_tree_init(t);
 }
 
+static int *flags_of(const tui_tree *t) { return t->parent + t->nrows; }
+
 static int has_children(const tui_tree *t, int row) {
     return t->rows[row].children > 0;
 }
@@ -139,12 +141,14 @@ int tui_tree_set_rows(tui_tree *t, const tui_treerow *rows, int n) {
             return -1;
         }
     }
-    int *mem = malloc((size_t)(n ? 2 * n : 1) * sizeof(int));
+    size_t words = (size_t)(n ? 3 * n : 1); /* visible, parent, flags */
+    int *mem = malloc(words * sizeof(int));
     if (!mem) {
         errno = ENOMEM;
         return -1;
     }
     /* The selection by identity, while the old rows are still valid. */
+    memset(mem, 0, words * sizeof(int));
     int sel_row = tui_tree_selected_row(t);
     const char *sel_id = sel_row >= 0 ? t->rows[sel_row].id : NULL;
     int keep = -1;
@@ -263,6 +267,45 @@ const char *tui_tree_marker(const tui_tree *t, int row) {
     return row_open(t, row) ? "- " : "+ ";
 }
 
+int tui_tree_set_flags(tui_tree *t, int row, int flags) {
+    if (!t || row < 0 || row >= t->nrows || (flags & ~(TUI_TREE_BRANCH | TUI_TREE_ENTER_TOGGLES))) {
+        errno = EINVAL;
+        return -1;
+    }
+    flags_of(t)[row] = flags;
+    return 0;
+}
+
+static int is_branch(const tui_tree *t, int row) {
+    return has_children(t, row) || (flags_of(t)[row] & TUI_TREE_BRANCH);
+}
+
+int tui_tree_text(const tui_tree *t, int row, const char *label, char *out, size_t n) {
+    if (!t || row < 0 || row >= t->nrows || (!out && n)) {
+        errno = EINVAL;
+        return -1;
+    }
+    if (!label) label = "";
+    size_t pad = 2 * (size_t)t->rows[row].depth;
+    size_t len = pad + 2;
+    for (const char *l = label; *l; l++) len++;
+    if (n) {
+        size_t k = 0;
+        for (; k < pad && k + 1 < n; k++) out[k] = ' ';
+        for (const char *m = tui_tree_marker(t, row); *m && k + 1 < n; m++) out[k++] = *m;
+        for (const char *l = label; *l && k + 1 < n; l++) out[k++] = *l;
+        out[k] = '\0';
+    }
+    return (int)len;
+}
+
+tui_style tui_tree_row_style(const tui_tree *t, int row, tui_style base) {
+    if (!t || row < 0 || row >= t->nrows || !is_branch(t, row)) return base;
+    base.fg = TUI_STYLE_ACCENT.fg;
+    base.attrs |= TUI_ATTR_BOLD;
+    return base;
+}
+
 /* ── Keys ────────────────────────────────────────────────────────────── */
 
 static int plain_key(const tui_event *ev, tui_key key, uint32_t ch) {
@@ -299,6 +342,11 @@ int tui_tree_handle(tui_tree *t, const tui_event *ev) {
         if (row >= 0) key_close(t, row);
         return 1;
     }
+    if (ev->type == TUI_EV_KEY && ev->mods == 0 && ev->key == TUI_KEY_ENTER && row >= 0 &&
+        has_children(t, row) && (flags_of(t)[row] & TUI_TREE_ENTER_TOGGLES)) {
+        tui_tree_set_open(t, row, !row_open(t, row)); /* ENOMEM: stays as it was */
+        return 1;
+    }
     return tui_listview_handle(&t->list, ev);
 }
 
@@ -315,10 +363,10 @@ static void draw_item(void *p, tui_canvas row, int item, int selected) {
     draw_ctx *d = p;
     const tui_tree *t = d->t;
     int r = t->visible[item];
-    tui_style st = selected ? d->selected : d->blank;
+    tui_style st = tui_tree_row_style(t, r, selected ? d->selected : d->blank);
     tui_canvas_clear(row, st);
-    tui_canvas_put(row, 0, 0, tui_tree_marker(t, r), st);
     int indent = 2 + 2 * t->rows[r].depth;
+    tui_canvas_put(row, 0, indent - 2, tui_tree_marker(t, r), st);
     int cols = tui_canvas_cols(row);
     if (indent >= cols) return;
     tui_canvas label = tui_canvas_sub(row, tui_rect_make(0, indent, 1, cols - indent));

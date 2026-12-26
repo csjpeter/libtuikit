@@ -430,3 +430,6 @@ symbol tui_yesno_get
 symbol tui_yesno_handle
 symbol tui_yesno_init
 symbol tui_yesno_render
+symbol tui_tree_row_style
+symbol tui_tree_set_flags
+symbol tui_tree_text

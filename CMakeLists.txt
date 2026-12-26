@@ -4,7 +4,7 @@
 # The build, test, install and package definition of libtuikit.
 
 cmake_minimum_required(VERSION 3.20)
-project(libtuikit VERSION 0.3.7 LANGUAGES C)
+project(libtuikit VERSION 0.3.8 LANGUAGES C)
 
 # ---------------------------------------------------------------------------
 # Version
@@ -329,6 +329,7 @@ set(TUIKIT_MAN3_ALIASES
     tui_tree_open_all:tui_tree_init tui_tree_close_all:tui_tree_init
     tui_tree_select_row:tui_tree_init tui_tree_show_matches:tui_tree_init
     tui_tree_show_counts:tui_tree_init tui_tree_marker:tui_tree_init
+    tui_tree_set_flags:tui_tree_init tui_tree_text:tui_tree_init tui_tree_row_style:tui_tree_init
     tui_tree_handle:tui_tree_init tui_tree_render:tui_tree_init
     tui_table_row_kind:tui_table_init tui_table_row_style:tui_table_init
     tui_table_row_mark:tui_table_init tui_table_row_text:tui_table_init tui_table_row_span:tui_table_init
@@ -545,6 +546,10 @@ function(tuikit_write_changelog _pkg)
 "${_pkg} (${TUIKIT_VERSION}) stable; urgency=medium
 
   * Build from git commit ${TUIKIT_GIT_COMMIT}.
+  * 0.3.8: tui_tree_text, tui_tree_row_style, tui_tree_set_flags (TUI-184):
+    the tree draws the depth before the marker, a branch bold in the accent
+    colour and a leaf plain, and Enter opens a branch marked as having no
+    view of its own.  Added to the interface of 0.3.7, nothing removed.
   * 0.3.7: tui_header_set_notice_role (TUI-183): the notice of the header
     takes the role, not a style that must equal the error role of the
     scheme as it is at the call; a scheme loaded again in between cannot
