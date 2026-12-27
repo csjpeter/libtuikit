@@ -142,13 +142,12 @@ int tui_tree_set_rows(tui_tree *t, const tui_treerow *rows, int n) {
         }
     }
     size_t words = (size_t)(n ? 3 * n : 1); /* visible, parent, flags */
-    int *mem = malloc(words * sizeof(int));
+    int *mem = calloc(words, sizeof(int));
     if (!mem) {
         errno = ENOMEM;
         return -1;
     }
     /* The selection by identity, while the old rows are still valid. */
-    memset(mem, 0, words * sizeof(int));
     int sel_row = tui_tree_selected_row(t);
     const char *sel_id = sel_row >= 0 ? t->rows[sel_row].id : NULL;
     int keep = -1;
