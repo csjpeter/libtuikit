@@ -144,12 +144,15 @@ if [ -n "$rt_deb" ] && [ -n "$dev_deb" ]; then
         -e '^usr/lib/[^/]+/cmake/tuikit-0\.3/[A-Za-z-]+\.cmake$' \
         -e '^usr/share/man/man3/[a-z0-9_]+\.3tuikit03\.gz$' \
         -e '^usr/share/man/man7/[a-z0-9_]+\.7tuikit03\.gz$' \
+        -e '^usr/share/man/man1/tuikit-gallery-0\.3\.1tuikit03\.gz$' \
+        -e '^usr/bin/tuikit-gallery-0\.3$' \
         -e '^usr/share/doc/libtuikit0\.3-dev/' \
         -e '^usr/share/lintian/overrides/libtuikit0\.3-dev$' || [ $? -eq 1 ])"
     if [ -z "$bad" ]; then pass "every file of the -dev package has a series path"
     else fail "files without a series path: $bad"; fi
     for want in include/tuikit0.3/tuikit/tuikit.h share/man/man3/tui_buf_init.3tuikit03.gz \
-                share/man/man3/tui_buf_free.3tuikit03.gz share/man/man7/libtuikit.7tuikit03.gz; do
+                share/man/man3/tui_buf_free.3tuikit03.gz share/man/man7/libtuikit.7tuikit03.gz \
+                bin/tuikit-gallery-0.3 share/man/man1/tuikit-gallery-0.3.1tuikit03.gz; do
         if [ -e "$FIX/dev/usr/$want" ]; then pass "$want"; else fail "$want is missing or dangling"; fi
     done
     lib="$(dirname "$so")"

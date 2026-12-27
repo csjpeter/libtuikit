@@ -133,7 +133,8 @@ tests/unit/       every module in-process; tui_term over openpty(); failure
                   paths by fault injection; email-cli/tg-cli regression cases
 tests/pty/        real programs through a real PTY (libptytest), including
                   the PTY scenarios of email-cli and tg-cli
-examples/         tuikit-demo, its PTY test, a consumer build
+examples/         tuikit-demo, its PTY test, a consumer build; tuikit-gallery,
+                  every widget live to try by hand (installed with -dev)
 docs/             specification.md, survey.md
 cmake/            package config, pkg-config template, .deb build metadata
 ```

@@ -1424,11 +1424,40 @@ tools/            gen-width.c (development-time table generator)
 man/man3/         one page per function group; man/man7/libtuikit.7
 tests/unit/       pure modules; tui_term over an openpty() pair, in-process
 tests/pty/        real programs through libptytest
-examples/         tuikit-demo.c, its PTY test, a consumer build
+examples/         tuikit-demo.c, its PTY test, a consumer build;
+                  gallery/ (tuikit-gallery, TUI-185)
 cmake/            package config, pkg-config template, deb post-build
 docs/             this specification and the survey
 manage.sh, CMakeLists.txt, README.md, CLAUDE.md, LICENSE
 ```
+
+## 6a. tuikit-gallery (TUI-185)
+
+A second example program, separate from the worked example `tuikit-demo`: one page
+for every public widget header, each widget live with every feature of its header,
+to be tried by hand. It is installed by the `-dev` package as
+`/usr/bin/tuikit-gallery-<series>` (the series in the name, so that two series of the
+package install together) with `tuikit-gallery-0.3(1)`.
+
+- Layout (`policies/tui-interface-model.md`): header bar, a `tui_tree` of the widgets
+  (groups: lists and tables, text and documents, editing and forms, dialogs, menus and
+  bars; closed on opening), the page on the right, one status line; `?` helps.
+- Keys: Enter or Tab goes into the live widget, Esc comes back to the tree; the widget
+  has its own keys there. The keys `1` .. `6` switch the options of the page while the
+  tree has the focus; the right end of the status line names the library function and
+  the option in use (`tui_table_set_colors: colors = 16`).
+- A page is a `gal_page` (`examples/gallery/gallery.h`): the header it shows, the
+  options (name, function, values), the live key handler, the draw function and the
+  hints. The pages are in `page_lists.c`, `page_text.c`, `page_edit.c`,
+  `page_dialogs.c` and `page_bars.c`; the registry is `pages.c`.
+- `tuikit-gallery --list` prints `header<TAB>title` for each page, with no terminal.
+- Kept complete: `tests/unit/check_gallery.sh` fails when a public header that is not
+  in its list of non-widget headers (api, buf, canvas, event, term, tty, text, screen,
+  tuikit, mddoc, viewdoc) has no page, and when a page names no header.
+  `tests/pty/test_gallery.c` opens every page, goes into the widget, uses one key and
+  comes back, and tests the first screen, the options, the help and the small terminal.
+- Not shown (they cannot run inside a full-screen loop): `tui_readline`,
+  `tui_lineedit_run`; the deprecated message and wait of `tui_statusline`.
 
 ## 7. Testing
 

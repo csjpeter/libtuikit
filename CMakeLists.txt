@@ -4,7 +4,7 @@
 # The build, test, install and package definition of libtuikit.
 
 cmake_minimum_required(VERSION 3.20)
-project(libtuikit VERSION 0.3.8 LANGUAGES C)
+project(libtuikit VERSION 0.3.9 LANGUAGES C)
 
 # ---------------------------------------------------------------------------
 # Version
@@ -269,6 +269,7 @@ endif()
 # ---------------------------------------------------------------------------
 file(GLOB TUIKIT_MAN3_SRC CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/man/man3/*.3")
 file(GLOB TUIKIT_MAN7_SRC CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/man/man7/*.7")
+file(GLOB TUIKIT_MAN1_SRC CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/man/man1/*.1")
 
 # alias page -> page it points to
 set(TUIKIT_MAN3_ALIASES
@@ -456,7 +457,7 @@ set(TUIKIT_MAN_OUT "${CMAKE_BINARY_DIR}/man")
 # so that they do not collide with those of another series.
 set(TUIKIT_MAN_STAGE "${CMAKE_BINARY_DIR}/man-install")
 set(TUIKIT_MAN_GZ "")
-foreach(_src IN LISTS TUIKIT_MAN3_SRC TUIKIT_MAN7_SRC)
+foreach(_src IN LISTS TUIKIT_MAN3_SRC TUIKIT_MAN7_SRC TUIKIT_MAN1_SRC)
     get_filename_component(_name "${_src}" NAME)
     string(REGEX REPLACE ".*\\." "" _sec "${_name}")
     set(_dst "${TUIKIT_MAN_OUT}/man${_sec}/${_name}")
@@ -546,6 +547,10 @@ function(tuikit_write_changelog _pkg)
 "${_pkg} (${TUIKIT_VERSION}) stable; urgency=medium
 
   * Build from git commit ${TUIKIT_GIT_COMMIT}.
+  * 0.3.9: tuikit-gallery (TUI-185): a program with a page for every widget
+    header, each widget live with every feature, installed with the
+    development package as tuikit-gallery-0.3 with its manual page.  No
+    change of the interface.
   * 0.3.8: tui_tree_text, tui_tree_row_style, tui_tree_set_flags (TUI-184):
     the tree draws the depth before the marker, a branch bold in the accent
     colour and a leaf plain, and Enter opens a branch marked as having no
@@ -732,9 +737,14 @@ install(FILES "${CMAKE_SOURCE_DIR}/data/schemes/default.scheme"
         DESTINATION "${CMAKE_INSTALL_DATADIR}/libtuikit${TUIKIT_SERIES}/schemes"
         COMPONENT runtime)
 
-install(DIRECTORY "${TUIKIT_MAN_STAGE}/man3" "${TUIKIT_MAN_STAGE}/man7"
+install(DIRECTORY "${TUIKIT_MAN_STAGE}/man1" "${TUIKIT_MAN_STAGE}/man3" "${TUIKIT_MAN_STAGE}/man7"
         DESTINATION "${CMAKE_INSTALL_MANDIR}"
         COMPONENT dev)
+
+# tuikit-gallery, a program of the development package (TUI-185).
+if(TUIKIT_TOP_LEVEL)
+    add_subdirectory(examples/gallery)
+endif()
 
 install(FILES "${CMAKE_BINARY_DIR}/debian-doc/copyright"
               "${CMAKE_BINARY_DIR}/debian-doc/${TUIKIT_PKG_RUNTIME}/changelog.gz"
@@ -867,7 +877,7 @@ set(CPACK_RPM_RUNTIME_FILE_NAME RPM-DEFAULT)
 set(CPACK_RPM_DEV_FILE_NAME RPM-DEFAULT)
 # Directories the system already owns must not be claimed by this package.
 set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION
-    /usr/share/man /usr/share/man/man3 /usr/share/man/man7
+    /usr/share/man /usr/share/man/man1 /usr/share/man/man3 /usr/share/man/man7
     /usr/share/doc /usr/lib64/pkgconfig /usr/lib64/cmake
     /usr/lib/pkgconfig /usr/lib/cmake /usr/share/lintian
     /usr/share/lintian/overrides)
