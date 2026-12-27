@@ -61,6 +61,11 @@ void gal_linef(tui_canvas c, int row, tui_style st, const char *fmt, ...)
 int  gal_is_char(const tui_event *ev, unsigned cp);
 int  gal_is_key(const tui_event *ev, tui_key key);
 tui_style gal_plain(void);
+/* Draws a tui_tree whose row ids are its labels: the marker, the indent, the colours of
+ * a branch and of the selection and the child count, with tui_tree_text() and
+ * tui_tree_row_style().  tui_tree_render() needs a callback of five parameters, one more
+ * than the code measures of this project allow. */
+void gal_tree_render(tui_tree *t, tui_canvas c);
 
 /* The pages themselves. */
 extern const gal_page gal_page_listview, gal_page_table, gal_page_tree, gal_page_histview;

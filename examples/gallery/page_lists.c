@@ -250,18 +250,10 @@ static int tr_key(void *st, const tui_event *ev) {
     return GK_USED;
 }
 
-static int tr_label(void *ctx, tui_canvas c, int row, int selected, tui_style base) {
-    (void)ctx;
-    (void)selected;
-    tui_canvas_put(c, 0, 0, g_tr_rows[row].id, base);
-    return (int)strlen(g_tr_rows[row].id);
-}
-
 static void tr_draw(void *st, tui_canvas c) {
     tr_state *s = st;
     int rows = tui_canvas_rows(c);
-    tui_tree_render(&s->tree, tui_canvas_sub(c, tui_rect_make(0, 0, rows - 1, tui_canvas_cols(c))),
-                    gal_plain(), TUI_STYLE_SELECTION, tr_label, s);
+    gal_tree_render(&s->tree, tui_canvas_sub(c, tui_rect_make(0, 0, rows - 1, tui_canvas_cols(c))));
     gal_line(c, rows - 1, s->done, TUI_STYLE_OK);
 }
 
@@ -269,7 +261,7 @@ static const tui_statusline_hint g_tr_hints[] = {
     { "Right/l", "open", 3 }, { "Left/h", "close", 3 }, { "o", "open all", 4 }, { "x", "close all", 4 } };
 
 const gal_page gal_page_tree = {
-    "tree", "Lists and tables", "tree", "tui_tree_render",
+    "tree", "Lists and tables", "tree", "tui_tree_text",
     "A tree: depth, markers, counts, branch and leaf colours, Enter, filter.",
     g_tr_opts, 3, g_tr_hints, 4, sizeof(tr_state), tr_setup, tr_teardown, tr_key, tr_draw, NULL, NULL };
 

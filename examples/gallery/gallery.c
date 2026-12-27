@@ -71,8 +71,8 @@ static const char *const g_help_keys[] = {
 
 /* ── The tree of the pages ───────────────────────────────────────────── */
 
-static void add_row(gal_app *a, const char *id, int depth, int children, int page) {
-    a->rows[a->nrows] = (tui_treerow){ id, depth, children };
+static void add_row(gal_app *a, tui_treerow row, int page) {
+    a->rows[a->nrows] = row;
     a->row_page[a->nrows++] = page;
 }
 
@@ -84,10 +84,10 @@ static int count_group(const char *group) {
 
 static int build_tree(gal_app *a) {
     for (int g = 0; g < N_GROUPS; g++) {
-        add_row(a, g_groups[g], 0, count_group(g_groups[g]), -1);
+        add_row(a, (tui_treerow){ g_groups[g], 0, count_group(g_groups[g]) }, -1);
         for (int i = 0; i < gal_page_count(); i++)
             if (strcmp(gal_page_at(i)->group, g_groups[g]) == 0)
-                add_row(a, gal_page_at(i)->title, 1, 0, i);
+                add_row(a, (tui_treerow){ gal_page_at(i)->title, 1, 0 }, i);
     }
     tui_tree_init(&a->tree);
     tui_tree_show_counts(&a->tree, 1);
@@ -150,13 +150,6 @@ static void follow_cursor(gal_app *a) {
 }
 
 /* ── Drawing ─────────────────────────────────────────────────────────── */
-
-static int draw_row_label(void *ctx, tui_canvas c, int row, int selected, tui_style base) {
-    const gal_app *a = ctx;
-    (void)selected;
-    tui_canvas_put(c, 0, 0, a->rows[row].id, base);
-    return (int)strlen(a->rows[row].id);
-}
 
 static void draw_welcome(tui_canvas c) {
     static const char *const lines[] = {
@@ -242,8 +235,7 @@ static void draw_frame(gal_app *a, tui_canvas all) {
     tui_rect left, right;
     tui_rect_split_h(tui_rect_make(1, 0, rows - 2, cols), TREE_COLS, &left, &right);
     tui_canvas_box(all, left, "Widgets", a->live ? gal_plain() : TUI_STYLE_ACCENT);
-    tui_tree_render(&a->tree, tui_canvas_sub(all, tui_rect_inset(left, 1)), gal_plain(),
-                    TUI_STYLE_SELECTION, draw_row_label, a);
+    gal_tree_render(&a->tree, tui_canvas_sub(all, tui_rect_inset(left, 1)));
     draw_right(a, all, right);
     set_hints(a);
     tui_statusline_set_position(&a->status, a->note);

@@ -231,25 +231,10 @@ static int fs_validate(void *user, const tui_fieldset *f, char *err, size_t errs
     return -1;
 }
 
-static int fs_complete(void *user, int field, const char *token, tui_completion *out, int max) {
-    static const char *const names[] = { "alice@example.org", "albert@example.org", "bob@example.net" };
-    int n = 0;
-    (void)user;
-    (void)field;
-    for (int i = 0; i < 3 && n < max && token[0]; i++)
-        if (strncmp(names[i], token, strlen(token)) == 0) {
-            out[n].text = names[i];
-            out[n++].label = names[i];
-        }
-    return n;
-}
-
 static void fs_setup(void *st, const int *v) {
     fs_state *s = st;
     tui_field_text(&s->fields[0], "Name:", s->name, sizeof s->name, NULL);
-    tui_field_text(&s->fields[1], "To (a, b):", s->to, sizeof s->to, NULL);
-    s->fields[1].separators = ";,";
-    s->fields[1].complete = fs_complete;
+    tui_field_text(&s->fields[1], "To:", s->to, sizeof s->to, NULL);
     tui_field_choice(&s->fields[2], "Priority:", g_fs_kinds, 3, 1);
     tui_field_text(&s->fields[3], "Long value:", s->long_value, sizeof s->long_value,
                    "a value much longer than the width of the field, so that it scrolls sideways");
@@ -261,7 +246,7 @@ static void fs_setup(void *st, const int *v) {
         tui_dialog_form_init(&s->form, "Fieldset in a dialog", "Tab next  Enter OK  Esc cancel", &s->fs);
         if (v[0] == 2) tui_dialog_form_buttons(&s->form, 1, "OK", "Cancel");
     }
-    snprintf(s->said, sizeof s->said, "Tab and shift-Tab move; Left and Right change the choice; type 'al' in To.");
+    snprintf(s->said, sizeof s->said, "Tab and shift-Tab move; Left and Right change the choice.");
 }
 
 static void fs_teardown(void *st) {
@@ -292,7 +277,7 @@ static const tui_statusline_hint g_fs_hints[] = { { "Tab", "next field", 4 }, { 
 
 const gal_page gal_page_fieldset = {
     "fieldset", "Editing and forms", "fieldset", "tui_fieldset_render",
-    "A form: text, choice, completion, long and wide values, validation, a dialog frame.",
+    "A form: text, choice, long and wide values, validation, a dialog frame.",
     g_fs_opts, 2, g_fs_hints, 2, sizeof(fs_state), fs_setup, fs_teardown, fs_key, fs_draw, NULL, NULL };
 
 /* ── settingdialog ───────────────────────────────────────────────────── */

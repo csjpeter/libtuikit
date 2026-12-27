@@ -42,3 +42,20 @@ int gal_is_char(const tui_event *ev, unsigned cp) { return TUI_EV_IS_CHAR(ev, cp
 int gal_is_key(const tui_event *ev, tui_key key) {
     return ev->type == TUI_EV_KEY && ev->key == key && ev->mods == 0;
 }
+
+static void tree_item(void *ctx, tui_canvas row, int item, int selected) {
+    const tui_tree *t = ctx;
+    int r = tui_tree_row_at(t, item);
+    tui_style st = tui_tree_row_style(t, r, selected ? TUI_STYLE_SELECTION : gal_plain());
+    char text[160];
+    tui_canvas_clear(row, st);
+    int used = tui_tree_text(t, r, t->rows[r].id, text, sizeof text);
+    tui_canvas_put(row, 0, 0, text, st);
+    if (t->counts && t->rows[r].children > 0 && !tui_tree_is_open(t, r))
+        gal_linef(tui_canvas_sub(row, tui_rect_make(0, used, 1, tui_canvas_cols(row) - used)), 0, st,
+                  " (%d)", t->rows[r].children);
+}
+
+void gal_tree_render(tui_tree *t, tui_canvas c) {
+    tui_listview_render(&t->list, c, gal_plain(), tree_item, t);
+}

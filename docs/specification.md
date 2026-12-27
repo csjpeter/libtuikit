@@ -1456,8 +1456,13 @@ package install together) with `tuikit-gallery-0.3(1)`.
   tuikit, mddoc, viewdoc) has no page, and when a page names no header.
   `tests/pty/test_gallery.c` opens every page, goes into the widget, uses one key and
   comes back, and tests the first screen, the options, the help and the small terminal.
-- Not shown (they cannot run inside a full-screen loop): `tui_readline`,
-  `tui_lineedit_run`; the deprecated message and wait of `tui_statusline`.
+- Not shown: `tui_readline` and `tui_lineedit_run` (they cannot run inside a
+  full-screen loop); the deprecated message and wait of `tui_statusline`; the
+  completion callback of `tui_fieldset` (`tui_complete_fn`) and the draw callback of
+  `tui_tree_render` (`tui_tree_draw_fn`): each is a function of five parameters, one
+  more than the code measures of this project allow, so the gallery draws its trees with
+  `tui_tree_text()` and `tui_tree_row_style()` and shows no completion (the
+  `tuikit-demo` example does).
 
 ## 7. Testing
 
