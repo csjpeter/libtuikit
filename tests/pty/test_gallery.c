@@ -33,6 +33,14 @@ static PtySession *start_gallery(int cols, int rows) {
     return s;
 }
 
+/* Leaves by ctrl-c (the gallery quits at once, status 0) and waits for the exit: a program ended by
+ * pty_close()'s SIGTERM writes no coverage counters, and the pages would count as never run. */
+static void quit_gallery(PtySession *s) {
+    pty_send_key(s, PTY_KEY_CTRL_C);
+    ASSERT_EXIT_STATUS(s, 0, TEST_NO_LIMIT);
+    pty_close(s);
+}
+
 /* One page: where it is in the tree, the key to use and what shows. */
 typedef struct {
     int         group;      /* the group's place among the groups */
@@ -64,7 +72,7 @@ static void use_page(const page_spec *p) {
     ASSERT_WAIT_FOR(s, p->expect, TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_ESC);                /* back to the tree */
     ASSERT_WAIT_FOR(s, "Enter widget", TEST_NO_LIMIT);
-    pty_close(s);
+    quit_gallery(s);
 }
 
 #define PAGE_TEST(name, g, i, hdr, esc, keys, expect) \
@@ -125,7 +133,7 @@ static void test_first_screen(void) {
     ASSERT_REGION_STYLE(s, PTY_REGION(1, 0, 1, 4), tree_frame, g_legend);
     pty_send_str(s, "\r");
     ASSERT_WAIT_FOR(s, "- Lists and tables", TEST_NO_LIMIT);
-    pty_close(s);
+    quit_gallery(s);
 }
 
 /* The options are switched with the number keys while the tree has the focus,
@@ -146,7 +154,7 @@ static void test_options_named(void) {
     pty_send_str(s, "6");
     ASSERT_WAIT_FOR(s, "tui_table_set_footer: footer = one footer row", TEST_NO_LIMIT);
     ASSERT_WAIT_FOR(s, "Total", TEST_NO_LIMIT);
-    pty_close(s);
+    quit_gallery(s);
 }
 
 /* ? lists the keys, in the tree and in a widget; q closes the list and does not quit. */
@@ -164,7 +172,7 @@ static void test_help(void) {
     ASSERT_WAIT_FOR(s, "Esc tree", TEST_NO_LIMIT);
     pty_send_str(s, "?");
     ASSERT_WAIT_FOR(s, "Gallery keys", TEST_NO_LIMIT);
-    pty_close(s);
+    quit_gallery(s);
 }
 
 /* The tree focus: Enter on a group opens and closes it; Right and Left do too. */
@@ -178,7 +186,7 @@ static void test_group_toggle(void) {
     ASSERT_WAIT_FOR(s, "+ Lists and tables (4)", TEST_NO_LIMIT);
     pty_send_key(s, PTY_KEY_RIGHT);
     ASSERT_WAIT_FOR(s, "    histview", TEST_NO_LIMIT);
-    pty_close(s);
+    quit_gallery(s);
 }
 
 /* Below 80x24 a notice replaces the layout; Esc quits. */
