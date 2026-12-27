@@ -105,6 +105,12 @@ The complete example is
 .BR tuikit-demo ,
 in the source tree under
 .IR examples/ .
+.PP
+Every widget of the library, with every feature of it, can be tried by hand in
+.BR tuikit-gallery-0.3 (1),
+which the development package installs:
+one page for each widget header, the options switched live, the function and
+the option in use named on the status line.
 .SH THE TERMINAL IS ALWAYS GIVEN BACK
 .BR tui_term_open (3)
 enters raw mode with every change read back, clears flow control (so
@@ -258,6 +264,7 @@ Other threads wake the loop through a descriptor passed to
 Signal dispositions are per process, so one session with signal handling
 can be open at a time.
 .SH SEE ALSO
+.BR tuikit-gallery-0.3 (1),
 .BR libtuikit (3),
 .BR tui_term_open (3),
 .BR tui_term_wait (3),

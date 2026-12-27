@@ -1,0 +1,66 @@
+.\" SPDX-License-Identifier: GPL-3.0-only
+.\" Copyright (c) 2026 Peter Csaszar (Császár Péter)
+.TH TUIKIT-GALLERY-0.3 1 2026-12-27 "libtuikit 0.3" "libtuikit Manual"
+.SH NAME
+tuikit-gallery-0.3 \- every widget of libtuikit, live, to try by hand
+.SH SYNOPSIS
+.B tuikit-gallery-0.3
+.RB [ \-\-list ]
+.SH DESCRIPTION
+.B tuikit-gallery-0.3
+(called the gallery below) is a full-screen program with one page for every widget header of
+.BR libtuikit (7):
+the widget is shown live on the right, with every mode, flag and option its
+header offers, so that each can be tried by hand and a remark about it can
+point at a function and an option.
+The name carries the series of the library, as every file of the development
+package does, so that two series of the package can be installed together.
+.PP
+The screen is a header bar, a tree of the widgets on the left (lists and
+tables, text and documents, editing and forms, dialogs, menus and bars), the
+page of the chosen widget on the right and one status line.
+It needs a terminal of at least 80x24.
+The worked example of a small program is
+.BR tuikit-demo ,
+which is built by the consumer check and is not installed; the gallery is a
+second, separate program.
+.SH KEYS
+With the tree focused:
+.TP
+.BR j ", " k ", " Down ", " Up
+Move in the tree; the page follows the cursor.
+.TP
+.BR Right ", " l ", " Left ", " h
+Open or close a group.
+.TP
+.BR Enter ", " Tab
+Go into the live widget (on a group: open or close it).
+.TP
+.BR 1 " .. " 6
+Switch the option of that number on the page, live.
+The right end of the status line names the library function and the option
+in use.
+.TP
+.B ?
+List the keys.
+.TP
+.B Esc
+Quit.
+.TP
+.B ctrl-c
+Quit at once, from anywhere.
+.PP
+With the widget focused the keys are the widget's own, as in a real program;
+the status line shows the ones a user would not guess.
+.B Esc
+comes back to the tree (a widget that uses Esc itself, such as a dialog,
+keeps it until it is closed).
+.SH OPTIONS
+.TP
+.B \-\-list
+Print one line, the header and the title, for every page, and exit.
+No terminal is needed.
+The completeness test of the library compares this list with the public
+headers.
+.SH SEE ALSO
+.BR libtuikit (7)

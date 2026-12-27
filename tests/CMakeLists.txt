@@ -192,6 +192,8 @@ target_link_libraries(abi-sizes PRIVATE tuikit::tuikit)
 project_test(unit check-abi      SCRIPT unit/check_abi.sh ARGS $<TARGET_FILE:tuikit> $<TARGET_FILE:abi-sizes> ${CMAKE_SOURCE_DIR}/abi)
 # Every capability has a row in docs/functional-coverage.md and a test that calls it.
 project_test(unit check-coverage-map SCRIPT unit/check_coverage_map.sh ARGS $<TARGET_FILE:tuikit> ${CMAKE_SOURCE_DIR})
+# Every widget header has a page in tuikit-gallery (TUI-185).
+project_test(unit check-gallery SCRIPT unit/check_gallery.sh ARGS $<TARGET_FILE:tuikit-gallery> ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR})
 project_test(unit check-license  SCRIPT unit/check_license.sh ARGS ${CMAKE_SOURCE_DIR})
 project_test(unit check-headers  SCRIPT unit/check_headers.sh ARGS ${CMAKE_SOURCE_DIR})
 # No widget names a colour: they take the roles of the scheme (TUI-65).
@@ -211,6 +213,7 @@ project_test(pty test-pty        SOURCES pty/test_pty.c)
 project_test(pty test-compat-pty SOURCES pty/test_compat_pty.c)
 project_test(pty test-demo       SOURCES pty/test_demo.c)
 project_test(pty test-keys       SOURCES pty/test_keys.c)
+project_test(pty test-gallery    SOURCES pty/test_gallery.c)
 project_test(pty test-quick      SOURCES pty/test_quick.c)
 project_test(pty test-form      SOURCES pty/test_form.c)
 project_test(pty test-setting   SOURCES pty/test_setting.c)
@@ -225,6 +228,9 @@ add_dependencies(test-pty term-fixture)
 # The demo, every view and element of it (docs/demo-elements.md).
 target_compile_definitions(test-demo PRIVATE DEMO="$<TARGET_FILE:tuikit-demo>")
 add_dependencies(test-demo tuikit-demo)
+# The gallery: every page opened, entered, used and left (TUI-185).
+target_compile_definitions(test-gallery PRIVATE GALLERY="$<TARGET_FILE:tuikit-gallery>")
+add_dependencies(test-gallery tuikit-gallery)
 # The keyboard policy: the key table, the action menu, the help made from the table.
 target_compile_definitions(test-keys PRIVATE KEYS_FIXTURE="$<TARGET_FILE:keys-fixture>")
 add_dependencies(test-keys keys-fixture)

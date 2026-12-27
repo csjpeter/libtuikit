@@ -50,7 +50,7 @@ for sym in $symbols; do
 done
 
 # 2. every page formats cleanly
-for page in "$mandir"/man3/*.3.gz "$mandir"/man7/*.7.gz; do
+for page in "$mandir"/man1/*.1.gz "$mandir"/man3/*.3.gz "$mandir"/man7/*.7.gz; do
     [ -f "$page" ] || continue
     [ -L "$page" ] && continue
     checks=$((checks + 1))
