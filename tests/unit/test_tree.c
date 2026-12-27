@@ -347,7 +347,7 @@ static void test_negative_width(void) {
 static void test_memory_failures(void) {
     tui_tree t;
     tui_tree_init(&t);
-    fault_arm(F_MALLOC, 0, 1, ENOMEM);
+    fault_arm(F_CALLOC, 0, 1, ENOMEM);
     ASSERT_EQ_INT(tui_tree_set_rows(&t, g_rows, N_ROWS), -1, "set_rows: no memory");
     ASSERT_EQ_INT(errno, ENOMEM, "ENOMEM");
     fault_reset();
