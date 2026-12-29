@@ -605,14 +605,26 @@ with_test_env() {
         "$@"
 }
 
-# suite_tests <kind> <suite>: the test names inside a compiled suite (its own
-# "-l"); a script suite and the capability programs have none.
+# declared_suites <kind>: "<suite> <source file>" for every project_test() line
+# of tests/CMakeLists.txt of that kind (the source is empty for a script).  The
+# declarations are read, nothing is configured or built.
+declared_suites() {
+    sed -En -e "s/^project_test\\($1 +([^ ]+) +SOURCES +([^ )]+).*/\\1 \\2/p" \
+        -e "s/^project_test\\($1 +([^ ]+) +SCRIPT .*/\\1/p" \
+        "$SCRIPT_DIR/tests/CMakeLists.txt"
+}
+
+# suite_tests <kind> <suite>: the test names a suite registers (its TEST_CASE
+# entries, read from the source); a script suite and the capability programs
+# have none.
 suite_tests() {
-    local bin="$BUILD_DIR/tests/$1/bin/$2"
-    [ -x "$bin" ] || return 0
-    [ "$(head -c 2 "$bin")" != '#!' ] || return 0
+    local src
     case "$2" in cap-*) return 0 ;; esac
-    "$bin" -l
+    src="$(declared_suites "$1" | sed -n "s/^$2 //p")"
+    [ -n "$src" ] || return 0
+    # grep exits 1 for a source with no case: no names, not an error
+    { grep -o 'TEST_CASE([A-Za-z0-9_]*)' "$SCRIPT_DIR/tests/$src" || [ $? -eq 1 ]; } |
+        sed 's/^TEST_CASE(\(.*\))$/\1/'
 }
 
 # all_names <kind> <test name>...: every name a NAME argument can match, as
@@ -691,8 +703,8 @@ run_label() {
     shift 2
     test_tree
     if [ "${1:-}" = --list ]; then
-        build_tests >&2 || return 1
-        names="$(list_names "$TREE" "^${label}\$")" || return 1
+        # Builds nothing: the names come from the test sources.
+        names="$(declared_suites "$label" | cut -d' ' -f1 | sed "s/^/$label./")" || return 1
         # shellcheck disable=SC2086
         all_names "$label" $names
         return
@@ -1421,8 +1433,10 @@ timing_record() {
     exit "$rc"
 }
 
-# timed <verb>: from here to the end of the script, the run is timed.
+# timed <verb> [--list]: from here to the end of the script, the run is timed;
+# a listing runs nothing, so it is not timed and leaves no build/ behind.
 timed() {
+    [ "${2:-}" != --list ] || return 0
     TIMING_VERB="$1"
     TIMING_START="$(date +%s)"
     trap timing_record EXIT
@@ -1520,9 +1534,9 @@ case "$cmd" in
     test-base) test_base ;;
     build)     timed build; build_release ;;
     debug)     timed debug; build_debug ;;
-    test)      timed test; run_unit "$@" ;;
-    pty)       timed pty; run_pty "$@" ;;
-    functional) timed functional; run_functional "$@" ;;
+    test)      timed test "${1:-}"; run_unit "$@" ;;
+    pty)       timed pty "${1:-}"; run_pty "$@" ;;
+    functional) timed functional "${1:-}"; run_functional "$@" ;;
     coverage)  timed coverage; run_coverage ;;
     valgrind)  timed valgrind; run_valgrind ;;
     static)    timed static; run_static ;;

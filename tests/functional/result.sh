@@ -280,19 +280,42 @@ rc=0; "$M" test '*a*' > "$FIX/o.log" 2>&1 || rc=$?
 [ "$rc" -ne 0 ] && has "$FIX/o.log" "named run: 2 passed, 1 failed" && pass "a glob chooses every match" || fail "glob: $rc"
 rc=0; "$M" test nonesuch > "$FIX/o.log" 2>&1 || rc=$?
 [ "$rc" -eq 2 ] && has "$FIX/o.log" "alpha" && pass "an unknown name: 2, the names printed" || fail "unknown name: $rc"
-rc=0; "$M" test --list > "$FIX/o.log" 2> "$FIX/e.log" || rc=$?
-[ "$rc" -eq 0 ] && [ "$(paste -sd' ' "$FIX/o.log")" = "alpha beta bad1" ] && pass "--list: every name, one per line" \
+# --list builds nothing (TUI-188): the names are read from the declarations and
+# the sources, in a clone with no build directory, and no build tool runs.
+FR="$FIX/fresh"
+mkdir -p "$FR/tests/unit" "$FIX/refuse"
+cp "$SRC/manage.sh" "$FR/manage.sh"
+git -C "$FR" init -q
+git -C "$FR" add manage.sh
+git -C "$FR" -c user.name=t -c user.email=t@example.org commit -q -m t
+cat > "$FR/tests/CMakeLists.txt" <<'DECL'
+project_test(unit alpha  SOURCES unit/alpha.c)
+project_test(unit beta   SCRIPT unit/beta.sh ARGS x)
+project_test(unit bad1   SOURCES unit/bad1.c TIMEOUT 5)
+project_test(pty p1 SOURCES pty/p1.c)
+project_test(functional cap-f1 SOURCES functional/cap_f1.c LIB tuikit)
+DECL
+printf 'static const TestCase tests[] = {\n    TEST_CASE(test_one),\n    TEST_CASE(test_two), TEST_CASE(test_three),\n};\n' > "$FR/tests/unit/alpha.c"
+mkdir -p "$FR/tests/pty"; : > "$FR/tests/pty/p1.c"
+printf 'TEST_CASE(test_bad)\n' > "$FR/tests/unit/bad1.c"
+for t in cmake ctest cc gcc make ninja; do
+    printf '#!/bin/sh\necho "%s $*" >> "%s/tools.log"\nexit 9\n' "$t" "$FIX" > "$FIX/refuse/$t"
+    chmod +x "$FIX/refuse/$t"
+done
+rc=0; ( cd "$FR" && PATH="$FIX/refuse:$PATH" ./manage.sh test --list ) > "$FIX/o.log" 2> "$FIX/e.log" || rc=$?
+[ "$rc" -eq 0 ] && [ "$(paste -sd' ' "$FIX/o.log")" = "alpha alpha:test_one alpha:test_two alpha:test_three beta bad1 bad1:test_bad" ] \
+    && pass "--list: every name, SUITE:TEST included, from the sources" \
     || { fail "--list: $rc"; cat "$FIX/o.log" "$FIX/e.log" >&2; }
-# A compiled suite lists its tests (-l).  The stand-in has no "#!" line, so
-# manage.sh takes it for a program; bash runs it all the same.
-mkdir -p "$FIX/tree/build/tests/unit/bin"
-printf 'echo test_one\necho test_two\n' > "$FIX/tree/build/tests/unit/bin/alpha"
-chmod +x "$FIX/tree/build/tests/unit/bin/alpha"
-rc=0; ( cd "$FIX/tree" && "$M" test --list ) > "$FIX/o.log" 2> "$FIX/e.log" || rc=$?
-has "$FIX/o.log" "alpha:test_two" && pass "--list names SUITE:TEST" || { fail "no SUITE:TEST"; cat "$FIX/o.log" "$FIX/e.log" >&2; }
+[ -z "$(find "$FR" -maxdepth 1 -name 'build*')" ] && pass "--list: no build directory appeared" \
+    || { fail "--list made a build*/"; ls -d "$FR"/build*; }
+[ ! -e "$FIX/tools.log" ] && pass "--list: no build tool ran" || { fail "--list ran a tool"; cat "$FIX/tools.log"; }
+rc=0; ( cd "$FR" && PATH="$FIX/refuse:$PATH" ./manage.sh pty --list ) > "$FIX/o.log" 2> "$FIX/e.log" || rc=$?
+[ "$rc" -eq 0 ] && [ "$(paste -sd' ' "$FIX/o.log")" = "p1" ] && pass "--list: another verb" \
+    || { fail "pty --list: $rc"; cat "$FIX/o.log" "$FIX/e.log" >&2; }
+# The run accepts the SUITE:TEST names that --list prints.
+cp -r "$FR/tests" "$FIX/tree/"
 rc=0; ( cd "$FIX/tree" && "$M" test 'alpha:test_two' ) > "$FIX/o.log" 2>&1 || rc=$?
 [ "$rc" -eq 0 ] && has "$FIX/o.log" "named run: 1 passed, 0 failed" && pass "SUITE:TEST runs its suite" || fail "SUITE:TEST: $rc"
-rm -f "$FIX/tree/build/tests/unit/bin/alpha"
 
 echo "--- a child is waited for by silence"
 # The hanging suite never ends by itself: only the watcher can end it.  A limit
