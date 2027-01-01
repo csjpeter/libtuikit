@@ -261,7 +261,7 @@ project_test(functional workspace-libs SCRIPT functional/workspace_libs.sh ARGS 
 project_test(functional timing SCRIPT functional/timing.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR})
 project_test(functional result SCRIPT functional/result.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR})
 project_test(functional qa-levels SCRIPT functional/qa_levels.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR})
-project_test(functional test-base SCRIPT functional/test_base.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR})
+project_test(functional no-test-base SCRIPT functional/no_test_base.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR})
 # The generator of the width table gives the committed src/width_table.c.
 project_test(functional gen-width SCRIPT functional/gen_width.sh ARGS $<TARGET_FILE:gen-width> ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR})
 project_test(functional fuzz-replay SCRIPT functional/fuzz_replay.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR})
