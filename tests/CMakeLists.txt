@@ -194,15 +194,8 @@ project_test(unit check-abi      SCRIPT unit/check_abi.sh ARGS $<TARGET_FILE:tui
 project_test(unit check-coverage-map SCRIPT unit/check_coverage_map.sh ARGS $<TARGET_FILE:tuikit> ${CMAKE_SOURCE_DIR})
 # Every widget header has a page in tuikit-gallery (TUI-185).
 project_test(unit check-gallery SCRIPT unit/check_gallery.sh ARGS $<TARGET_FILE:tuikit-gallery> ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR})
-project_test(unit check-license  SCRIPT unit/check_license.sh ARGS ${CMAKE_SOURCE_DIR})
-project_test(unit check-headers  SCRIPT unit/check_headers.sh ARGS ${CMAKE_SOURCE_DIR})
-# No widget names a colour: they take the roles of the scheme (TUI-65).
-project_test(unit check-roles    SCRIPT unit/check_roles.sh ARGS ${CMAKE_SOURCE_DIR})
-project_test(unit check-version  SCRIPT unit/check_version.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR})
-project_test(unit check-platform  SCRIPT unit/check_platform.sh ARGS ${CMAKE_SOURCE_DIR})
-project_test(unit check-private-names SCRIPT unit/check_private_names.sh ARGS ${CMAKE_SOURCE_DIR})
-# The wait helper is the only place of the tests that sleeps.
-project_test(unit check-waits    SCRIPT unit/check_waits.sh ARGS ${CMAKE_SOURCE_DIR} ${TUIKIT_TEST_TMPDIR})
+# The static source checks (license, headers, roles, platform, private names,
+# waits, version) are not tests: ./manage.sh static runs them.
 # Every declared test is in bin/, and nothing else is.
 project_test(unit check-tests    SCRIPT unit/check_tests.sh ARGS ${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt ${TUIKIT_TEST_BIN_ROOT})
 
