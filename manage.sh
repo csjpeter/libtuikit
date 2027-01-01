@@ -75,10 +75,12 @@ Commands:
                         per kind in build/coverage/{unit,functional,pty}, per-file
                         figures; no threshold, fails only when a suite fails
   valgrind              Every unit suite under Valgrind on a clean Release build
-  static                The code measures: devboard-cli code-quality on this tree, as a
-                        ratchet against code-quality.allow (docs/code-quality.md)
+  static                Every static check, each to its end: the code measures
+                        (devboard-cli code-quality, a ratchet against code-quality.allow,
+                        docs/code-quality.md) and the source checks tests/unit/check_{license,
+                        headers,roles,platform,private_names,waits,version}.sh
   consumer              Build and run the example against the built .deb packages
-  check                 QA 1: static, unit, pty, functional, package, lintian, consumer (no
+  check                 QA 1: unit, pty, functional, package, lintian, consumer; no static check (no
                         valgrind, sanitizer or coverage); skips the suites when only
                         non-code paths changed against the mainline
   check-deep            QA 2: the full code quality analysis, sanitizer-build tests (unit,
@@ -899,8 +901,29 @@ code_quality() {
     devboard-cli code-quality "$@" "$SCRIPT_DIR"
 }
 
-# The ratchet: a new, grown or stale site and a new line of the allow file fail.
-run_static() { code_quality; }
+# The static test checks: scripts that read the sources and start no program
+# under test.  They need no build.  Each takes the source directory and a
+# scratch directory (only two of them use it).
+STATIC_SCRIPTS="check_license check_headers check_roles check_platform check_private_names check_waits check_version"
+
+# run_static: every static check, each to its end, every failure listed
+# (policies/manage-sh-model.md).  The code quality ratchet: a new, grown or
+# stale site and a new line of the allow file fail.  Non-zero when any failed.
+run_static() {
+    local failed=0 total=1 s scratch="$SCRIPT_DIR/build/static-$$"
+    mkdir -p "$scratch"
+    echo "static: code-quality"
+    code_quality || { failed=$((failed + 1)); echo "FAIL static code-quality -: the code quality check is red" >&2; }
+    for s in $STATIC_SCRIPTS; do
+        total=$((total + 1))
+        echo "static: $s"
+        bash "$SCRIPT_DIR/tests/unit/$s.sh" "$SCRIPT_DIR" "$scratch" ||
+            { failed=$((failed + 1)); echo "FAIL static $s -: $s failed" >&2; }
+    done
+    rm -rf "$SCRIPT_DIR/build/static-$$"
+    echo "static: $total checks, $failed failed"
+    [ "$failed" -eq 0 ]
+}
 
 # The full analysis of gate 2: fails when the listed sites grew since the last
 # green check-deep.
@@ -1160,7 +1183,7 @@ path_matches() {
 # non-code: no suites.  Anything else, or no way to tell: all of QA 1.
 qa1_gates() {
     local paths p code=0 packaged=0
-    QA1_GATES="static unit pty functional package lintian consumer"
+    QA1_GATES="unit pty functional package lintian consumer"
     paths="$(changed_paths)" || {
         echo "check: no mainline to diff against ($MAINLINE_REFS); running all of QA 1" >&2
         return 0
@@ -1171,7 +1194,7 @@ qa1_gates() {
         if path_matches "$p" "$PACKAGED_NON_CODE_PATHS"; then packaged=1; fi
     done <<< "$paths"
     [ "$code" -eq 0 ] || return 0
-    echo "no code changed: suites skipped: static unit pty functional consumer"
+    echo "no code changed: suites skipped: unit pty functional consumer"
     QA1_GATES=""
     if [ "$packaged" -eq 1 ]; then
         QA1_GATES="package lintian"
@@ -1286,11 +1309,11 @@ package_lane() {
     fi
 }
 
-# run_gate1: all of QA 1.  The static step runs first, alone.  The suites of unit, pty and functional go through
+# run_gate1: all of QA 1 (no static check: that is the static verb).  The suites of unit, pty and functional go through
 # one queue; package, lintian and consumer are a lane beside it, counted as one
 # of the cores (with one core it runs after the queue).
 run_gate1() {
-    local logdir="$BUILD_DIR/_logs" gates="static unit pty functional package lintian consumer"
+    local logdir="$BUILD_DIR/_logs" gates="unit pty functional package lintian consumer"
     local g verb rc n name built=0 lane="" all_jobs="$JOBS"
     local -A RESULT=() names=()
     local items=()
@@ -1302,15 +1325,10 @@ run_gate1() {
         rm -f "${logdir:?}/${g:?}.log" "${logdir:?}/${g:?}.log.rc"
     done
     test_tree
-    echo "step 1/7: static"
-    rc=0
-    run_static 2>&1 | tee "$logdir/static.log" || rc=$?
-    quality_failures static "$logdir/static.log" >> "$FAILED_ALL"
-    gate_verdict static "$rc"
     # The three suite steps start together.
-    echo "step 2/7: unit"
-    echo "step 3/7: pty"
-    echo "step 4/7: functional"
+    echo "step 1/6: unit"
+    echo "step 2/6: pty"
+    echo "step 3/6: functional"
     for verb in test pty functional; do res_begin "$verb"; done
     if build_tests > "$logdir/build-tests.log" 2>&1; then built=1; fi
     cat "$logdir/build-tests.log"
@@ -1354,10 +1372,10 @@ run_gate1() {
     done
     cat "$FAILED_LIST" >> "$FAILED_ALL"
     if [ -n "$lane" ]; then wait "$lane"; else package_lane; fi
-    n=4
+    n=3
     for g in package lintian consumer; do
         n=$((n + 1))
-        echo "step $n/7: $g"
+        echo "step $n/6: $g"
         rc=1
         [ ! -f "$logdir/$g.log" ] || cat "$logdir/$g.log"
         [ ! -f "$logdir/$g.log.rc" ] || rc="$(< "$logdir/$g.log.rc")"
@@ -1366,7 +1384,7 @@ run_gate1() {
     gate_summary "$gates"
 }
 
-# check is QA 1: static, unit, pty, functional and the package checks, the suites on
+# check is QA 1: unit, pty, functional and the package checks, the suites on
 # a build without sanitizers; never valgrind, sanitizers or coverage.
 run_check() {
     mkdir -p "$BUILD_DIR"
@@ -1376,7 +1394,7 @@ run_check() {
         # exported into the suites, and manage.sh runs itself in them.
         QA1_PLAIN=1
         case "$QA1_GATES" in
-            static*) run_gate1 ;;
+            unit*) run_gate1 ;;
             *) run_gates "$QA1_GATES" ;;
         esac
         QA1_PLAIN=""

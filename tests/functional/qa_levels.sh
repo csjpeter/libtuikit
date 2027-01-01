@@ -39,7 +39,16 @@ cp "$SRC/manage.sh" "$FIX/tree/manage.sh"
 G=(git -C "$FIX/tree" -c user.name=t -c user.email=t@example.org)
 "${G[@]}" init -q -b main
 echo "build/" >> "$FIX/tree/.git/info/exclude"
-mkdir -p "$FIX/tree/docs" "$FIX/tree/src" "$FIX/tree/tests" "$FIX/tree/man"
+mkdir -p "$FIX/tree/docs" "$FIX/tree/src" "$FIX/tree/tests/unit" "$FIX/tree/man"
+# The static source checks: stubs that log their call; a file named
+# tests/unit/too_long.flag makes check_license.sh fail, as a finding would.
+for s in license headers roles platform private_names waits version; do
+    cat > "$FIX/tree/tests/unit/check_$s.sh" <<STUB
+#!/usr/bin/env bash
+echo "check_$s \$*" >> "$FIX/calls"
+[ "$s" != license ] || [ ! -e "$FIX/static.fail" ] || { echo "FAIL: a file is too long" >&2; exit 1; }
+STUB
+done
 echo doc > "$FIX/tree/docs/a.txt"
 echo c > "$FIX/tree/src/a.c"
 echo m > "$FIX/tree/man/a.3"
@@ -126,7 +135,7 @@ echo more >> docs/a.txt; echo "# x" > NOTES.md
 fresh
 rc=0; "$M" check > "$FIX/o.log" 2>&1 || rc=$?
 [ "$rc" -eq 0 ] && pass "exit 0" || { fail "exit $rc"; cat "$FIX/o.log" >&2; }
-grep -q '^no code changed: suites skipped: static unit pty functional' "$FIX/o.log" && pass "says so" || fail "no skip line"
+grep -q '^no code changed: suites skipped: unit pty functional' "$FIX/o.log" && pass "says so" || fail "no skip line"
 ! has_call "^devboard-cli" && pass "no code quality check for docs" || fail "code quality ran"
 ! has_call "ctest run" && pass "no suite ran" || fail "a suite ran"
 ! grep -q '^step ' "$FIX/o.log" && pass "no step line when nothing runs" || fail "step line for skipped run"
@@ -148,14 +157,14 @@ fresh
 rc=0; "$M" check > "$FIX/o.log" 2>&1 || rc=$?
 [ "$rc" -eq 0 ] && pass "exit 0" || { fail "exit $rc"; cat "$FIX/o.log" >&2; }
 ! grep -q '^no code changed' "$FIX/o.log" && pass "not skipped" || fail "skipped"
-[ "$(grep '^step ' "$FIX/o.log")" = "step 1/7: static
-step 2/7: unit
-step 3/7: pty
-step 4/7: functional
-step 5/7: package
-step 6/7: lintian
-step 7/7: consumer" ] && pass "check: step N/M: NAME lines" || fail "step lines: $(grep '^step ' "$FIX/o.log")"
-has_call "^devboard-cli code-quality $FIX/tree\$" && pass "check runs the ratchet on this tree" || fail "no ratchet call: $(calls)"
+[ "$(grep '^step ' "$FIX/o.log")" = "step 1/6: unit
+step 2/6: pty
+step 3/6: functional
+step 4/6: package
+step 5/6: lintian
+step 6/6: consumer" ] && pass "check: step N/M: NAME lines" || fail "step lines: $(grep '^step ' "$FIX/o.log")"
+! has_call "^devboard-cli" && ! has_call "^check_" && pass "check runs no static check" || fail "a static check ran in check: $(calls)"
+! grep -q 'static' "$FIX/o.log" && pass "no static step line" || fail "static in the check output"
 [ "$(grep -c '^ctest run' "$FIX/calls")" -eq 3 ] && pass "unit, pty and functional ran" || fail "ctest runs: $(grep -c '^ctest run' "$FIX/calls")"
 has_call "do_package" && has_call "run_lintian" && has_call "run_consumer" && pass "package checks ran" || fail "package checks missing"
 ! has_call "TUIKIT_TEST_WRAPPER=valgrind" && pass "valgrind never started" || fail "valgrind started"
@@ -177,10 +186,10 @@ sed -i 's/^echo "1: Assertions run:   5"; echo "1: Assertions failed:0"$/[ -z "$
 rc=0; MOCK_FAIL=1 "$M" check > "$FIX/o.log" 2>&1 || rc=$?
 [ "$rc" -ne 0 ] && grep -q 'gate(s) failed' "$FIX/o.log" && pass "non-zero, reported" || fail "failure hidden"
 
-echo "--- check: a code quality finding fails check and is listed"
+echo "--- check: a code quality finding does not concern check"
+fresh
 rc=0; MOCK_QUALITY_FAIL=1 "$M" check > "$FIX/o.log" 2>&1 || rc=$?
-[ "$rc" -ne 0 ] && grep -q '^static     FAIL' "$FIX/o.log" && pass "static is red" || fail "finding not fatal"
-grep -q '^  FAIL static code-quality -: src/a.c:1: \[params\]' "$FIX/o.log" && pass "the site is in the summary" || fail "site not listed"
+[ "$rc" -eq 0 ] && ! has_call "^devboard-cli" && pass "check does not look" || fail "check ran the tool: exit $rc"
 
 echo "--- static: the verb alone"
 fresh
@@ -188,6 +197,18 @@ rc=0; "$M" static > "$FIX/o.log" 2>&1 || rc=$?
 [ "$rc" -eq 0 ] && has_call "^devboard-cli code-quality $FIX/tree\$" && pass "static runs the tool" || fail "static: exit $rc"
 rc=0; MOCK_QUALITY_FAIL=1 "$M" static > "$FIX/o.log" 2>&1 || rc=$?
 [ "$rc" -ne 0 ] && pass "static fails with the tool" || fail "static hid a finding"
+
+echo "--- static: every check runs to its end and every failure is listed"
+fresh
+rc=0; "$M" static > "$FIX/o.log" 2>&1 || rc=$?
+c=0; for s in license headers roles platform private_names waits version; do has_call "^check_$s $FIX/tree " && c=$((c + 1)); done
+[ "$rc" -eq 0 ] && [ "$c" -eq 7 ] && pass "static runs the 7 source checks" || fail "static: exit $rc, $c scripts"
+grep -q '^static: 8 checks, 0 failed' "$FIX/o.log" && pass "static summary" || fail "no summary"
+touch "$FIX/static.fail"
+rc=0; MOCK_QUALITY_FAIL=1 "$M" static > "$FIX/o.log" 2>&1 || rc=$?
+[ "$rc" -ne 0 ] && grep -q '^FAIL static code-quality' "$FIX/o.log" && grep -q '^FAIL static check_license' "$FIX/o.log" &&
+    grep -q '^static: 8 checks, 2 failed' "$FIX/o.log" && has_call "^check_version " && pass "both failures listed, the rest ran" || fail "failures: $(cat "$FIX/o.log")"
+rm -f "$FIX/static.fail"
 
 echo "--- static: without the tool nothing is skipped"
 mkdir -p "$FIX/min"

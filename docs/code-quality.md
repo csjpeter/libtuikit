@@ -12,7 +12,7 @@ script of its own for them.
 
 | Step | Runs | Fails when |
 |---|---|---|
-| `./manage.sh static` (a step of `check`, gate 1) | the ratchet | a new or grown site; a line whose site is repaired or smaller; a line the mainline's allow file does not have |
+| `./manage.sh static` (run first by the devboard's merge gate; `check` has none) | the ratchet | a new or grown site; a line whose site is repaired or smaller; a line the mainline's allow file does not have |
 | `code-quality` step of `./manage.sh check-deep` (gate 2) | the full analysis (`--gate2`) | the number of listed sites grew since the last green `check-deep` |
 
 - **The allow file only shrinks.** A new finding is repaired in the code. No
@@ -21,5 +21,5 @@ script of its own for them.
 - **The last green gate 2** is the commit in `build/code-quality.green`, or
   `CODE_QUALITY_SINCE=REF`. Without either (a fresh clone) nothing is compared.
 - **Without `devboard-cli` both steps fail.** They are never skipped silently.
-- A diff of non-code paths only skips `static` together with the suites;
+- A diff of non-code paths only skips the suites;
   `code-quality.conf` and `code-quality.allow` are code paths.

@@ -1494,7 +1494,7 @@ Per `policies/testing-model.md`:
   a glob) and `--list`; `check` runs the three through one work queue with
   package, lintian and consumer beside it, and `TUIKIT_TEST_WORKERS` bounds
   the workers and every build. Tests wait with `tests/common/wait.h` only
-  (`unit/check-waits`).
+  (`tests/unit/check_waits.sh`, run by `./manage.sh static`).
 - The gate 1 queue, worker bound, NAMEs and wait kit above are the work of the
   code and test review TUI-157; its first upload to the `dev` suite was
   0.3.1.252.
@@ -1530,7 +1530,7 @@ Every source file and script starts with the workspace's file header
 (policies/source-header-model.md): the SPDX licence tag, the copyright line,
 the `Created:` date of the commit that added the file, and one purpose line.
 The generated `src/width_table.c` says that it is generated instead. The unit
-test `check-headers` fails on a file without it, with a copyright line of
+check `check_headers.sh` (run by `./manage.sh static`) fails on a file without it, with a copyright line of
 another holder, with an invalid or future date, or with an e-mail address in
 the header; the man pages carry the SPDX tag and the copyright line only.
 
