@@ -26,12 +26,12 @@ BUILD_DIR_CONSUMER="$BUILD_DIR/_consumer"
 # The one variable for the cores (policies/testing-model.md, "Tests run through
 # a work queue"): it bounds the workers of the test queue and every build.  A
 # build inside a queued item gets its share of it (run_item).  It is
-# TUIKIT_TEST_WORKERS, else JOBS from the environment (the share of the cores a
-# gate is given), else every core.  Nothing here needs the devboard; it may
-# only lower the number.
-JOBS="${TUIKIT_TEST_WORKERS:-${JOBS:-$(nproc)}}"
+# JOBS from the environment (how many parallel processes the build and the
+# tests may use; the devboard passes its njobs), else every core.  Nothing
+# here needs the devboard.
+JOBS="${JOBS:-$(nproc)}"
 case "$JOBS" in
-    ''|*[!0-9]*|0) echo "TUIKIT_TEST_WORKERS is '$JOBS'; it is a positive number" >&2; exit 1 ;;
+    ''|*[!0-9]*|0) echo "JOBS is '$JOBS'; it is a positive number" >&2; exit 1 ;;
 esac
 
 # QA 1 (check) skips the suites when every path changed against the mainline
@@ -103,11 +103,11 @@ and check that its pin is a release tag) or as the installed libptytest0.1-dev
 
 Every test step (test, pty, functional, and the suites of valgrind and coverage) runs
 its suites through a work queue; check runs unit, pty and functional through one
-queue, with package, lintian and consumer in a lane beside it.  TUIKIT_TEST_WORKERS
-(default: JOBS, else every core) bounds the workers and every build.  Each worker takes one
+queue, then package, lintian and consumer, one step after the other.  JOBS
+(default: every core) bounds the workers and every build.  Each worker takes one
 suite, writes its output into its own file and appends it, whole, to
 build/_logs/collect-*.log under a lock; the result is the one of a serial run
-(TUIKIT_TEST_WORKERS=1).  Nothing here needs the devboard.
+(JOBS=1).  Nothing here needs the devboard.
 
 Every item is watched for silence: one that prints nothing for ITEM_IDLE_S
 seconds (330, above the hang limit of one test) is killed, with a line that
@@ -436,7 +436,7 @@ run_item() {
     t0="$(date +%s)"
     mkdir -p "$(dirname "$log")"
     [ ! -f "$idir/only.$name" ] || only="$(< "$idir/only.$name")"
-    TUIKIT_TEST_ONLY="$only" TUIKIT_TEST_WORKERS="$ITEM_JOBS" CMAKE_BUILD_PARALLEL_LEVEL="$ITEM_JOBS" \
+    TUIKIT_TEST_ONLY="$only" JOBS="$ITEM_JOBS" CMAKE_BUILD_PARALLEL_LEVEL="$ITEM_JOBS" \
         run_watched "$name" "$ITEM_IDLE_S" "$ITEM_CEILING_S" "$log" \
         ctest --test-dir "$dir" -R "^${name//./\\.}\$" -V --no-tests=error || crc=$?
     echo "$crc $(( $(date +%s) - t0 ))" > "$log.rec"
@@ -1300,11 +1300,10 @@ package_lane() {
 }
 
 # run_gate1: all of QA 1 (no static check: that is the static verb).  The suites of unit, pty and functional go through
-# one queue; package, lintian and consumer are a lane beside it, counted as one
-# of the cores (with one core it runs after the queue).
+# one queue; package, lintian and consumer run after it, one after the other.
 run_gate1() {
     local logdir="$BUILD_DIR/_logs" gates="unit pty functional package lintian consumer"
-    local g verb rc n name built=0 lane="" all_jobs="$JOBS"
+    local g verb rc n name built=0
     local -A RESULT=() names=()
     local items=()
     mkdir -p "$logdir"
@@ -1322,13 +1321,7 @@ run_gate1() {
     for verb in test pty functional; do res_begin "$verb"; done
     if build_tests > "$logdir/build-tests.log" 2>&1; then built=1; fi
     cat "$logdir/build-tests.log"
-    if [ "$all_jobs" -gt 1 ]; then
-        JOBS=1
-        package_lane &
-        lane=$!
-        JOBS=$((all_jobs - 1))
-        TEST_WORKERS="$JOBS"
-    fi
+    TEST_WORKERS="$JOBS"
     if [ "$built" -eq 1 ]; then
         for g in unit pty functional; do
             names[$g]="$(list_names "$TREE" "^$g\$")" || names[$g]=""
@@ -1340,8 +1333,6 @@ run_gate1() {
             echo "FAIL gate1 queue -: the test queue failed ($logdir/collect-gate1.log:0)" >> "$FAILED_LIST"
         [ ! -d "$TREE/evidence" ] || echo "Evidence of failed assertions: $TREE/evidence"
     fi
-    JOBS="$all_jobs"
-    TEST_WORKERS="$all_jobs"
     for g in unit pty functional; do
         verb="$g"; [ "$g" != unit ] || verb=test
         RES_VERB="$verb"; RES_SUITES=()
@@ -1361,7 +1352,7 @@ run_gate1() {
         gate_verdict "$g" "$rc"
     done
     cat "$FAILED_LIST" >> "$FAILED_ALL"
-    if [ -n "$lane" ]; then wait "$lane"; else package_lane; fi
+    package_lane
     n=3
     for g in package lintian consumer; do
         n=$((n + 1))

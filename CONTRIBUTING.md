@@ -41,7 +41,7 @@ Without that tool the step fails.
 ## How the tests run
 
 `manage.sh` runs the suites of every test step through one work queue with
-`TUIKIT_TEST_WORKERS` workers (default `nproc`; `1` is the serial run).  One
+`JOBS` workers (default `nproc`; `1` is the serial run).  One
 suite is one item; its output goes to its own file and is shown whole, so
 output of two suites never mixes.  A suite therefore shares nothing with
 another: fixtures live in a directory named with its pid under the build
