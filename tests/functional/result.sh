@@ -219,7 +219,7 @@ for t in bash git date mkdir rm mv sed awk grep cat dirname tee sort paste head 
     ln -s "$(command -v "$t")" "$FIX/min/$t"
 done
 for t in cmake ctest lcov pkg-config; do ln -s "$FIX/bin/$t" "$FIX/min/$t"; done
-rc=0; PATH="$FIX/min" TUIKIT_TEST_WORKERS=1 "$M" valgrind > "$FIX/o.log" 2>&1 || rc=$?
+rc=0; PATH="$FIX/min" JOBS=1 "$M" valgrind > "$FIX/o.log" 2>&1 || rc=$?
 [ "$rc" -ne 0 ] && has "$R/valgrind.result" "status: error" && pass "a missing tool fails, no skip" || fail "missing valgrind did not fail"
 
 echo "--- coverage: the raw counters per kind, no threshold, every suite once"
@@ -261,11 +261,11 @@ unset MOCK_GCDA MOCK_RAN
 
 echo "--- one number for the cores"
 export MOCK_unit="alpha"
-( unset TUIKIT_TEST_WORKERS; JOBS=3 MOCK_CMAKE_LOG="$FIX/cmake.args" "$M" test > "$FIX/o.log" 2>&1 )
+( JOBS=3 MOCK_CMAKE_LOG="$FIX/cmake.args" "$M" test > "$FIX/o.log" 2>&1 )
 grep -q -- '--parallel 3$' "$FIX/cmake.args" && pass "JOBS from the environment bounds the build" || fail "JOBS ignored"
 : > "$FIX/cmake.args"
-TUIKIT_TEST_WORKERS=5 JOBS=3 MOCK_CMAKE_LOG="$FIX/cmake.args" "$M" test > "$FIX/o.log" 2>&1
-grep -q -- '--parallel 5$' "$FIX/cmake.args" && pass "TUIKIT_TEST_WORKERS goes first" || fail "TUIKIT_TEST_WORKERS ignored"
+JOBS=2 MOCK_CMAKE_LOG="$FIX/cmake.args" "$M" test > "$FIX/o.log" 2>&1
+grep -q -- '--parallel 2$' "$FIX/cmake.args" && pass "JOBS=2 gives 2 workers" || fail "JOBS=2 not followed"
 
 echo "--- names: the inner loop"
 export MOCK_unit="alpha beta bad1" MOCK_pty="p1" MOCK_functional="f1"
@@ -359,7 +359,7 @@ rc=0
 
 echo "--- gate 1: one queue, every failed test in the summary"
 export MOCK_unit="alpha bad1" MOCK_pty="p1" MOCK_functional="f1"
-rc=0; TUIKIT_TEST_WORKERS=2 MAINLINE_REFS=none "$M" check > "$FIX/o.log" 2>&1 || rc=$?
+rc=0; JOBS=2 MAINLINE_REFS=none "$M" check > "$FIX/o.log" 2>&1 || rc=$?
 [ "$rc" -ne 0 ] && pass "check fails" || fail "check exit 0"
 grep -A1 '^failed tests:' "$FIX/o.log" | grep -q 'FAIL unit bad1 ' && pass "the failed suite heads the summary" \
     || { fail "bad1 not named"; cat "$FIX/o.log" >&2; }

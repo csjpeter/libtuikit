@@ -1492,7 +1492,7 @@ Per `policies/testing-model.md`:
   write is an error.
 - `test`, `pty` and `functional` take NAMEs (a suite, `SUITE:TEST`, a test,
   a glob) and `--list`; `check` runs the three through one work queue with
-  package, lintian and consumer beside it, and `TUIKIT_TEST_WORKERS` bounds
+  package, lintian and consumer after it, one step at a time, and `JOBS` bounds
   the workers and every build. Tests wait with `tests/common/wait.h` only
   (`tests/unit/check_waits.sh`, run by `./manage.sh static`).
 - The gate 1 queue, worker bound, NAMEs and wait kit above are the work of the
